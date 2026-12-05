@@ -24,9 +24,9 @@ export const CALLERS_LISTED = 12
 export const EVERY = 'all'
 
 /** What the page shows: the calls, or the health of the processes. */
-export const VIEWS = ['traffic', 'health'] as const
+export const VIEWS = ['traffic', 'health', 'checkouts'] as const
 export type View = (typeof VIEWS)[number]
-export const VIEW_SAID: Record<View, string> = { traffic: 'Traffic', health: 'Health' }
+export const VIEW_SAID: Record<View, string> = { traffic: 'Traffic', health: 'Health', checkouts: 'Checkouts' }
 
 export interface HeaderState {
   /** Traffic until somebody picks Health. Not kept: Monitor keeps only the chart style. */
@@ -68,6 +68,8 @@ export function headerItems(state: HeaderState): HeaderItem[] {
     options: VIEWS.map((one) => ({ id: one, label: VIEW_SAID[one] })),
     value: state.view ?? 'traffic',
   }
+  /* Checkouts sets nothing up: it reads what the worktrees take, and removes nothing. */
+  if (state.view === 'checkouts') return headerItemsSchema.parse([view])
   /* Health has nothing of the timeline to set up: only what it shows, and the pause. */
   if (state.view === 'health') {
     return headerItemsSchema.parse([

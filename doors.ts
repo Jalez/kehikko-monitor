@@ -1,6 +1,7 @@
 import { manifestSchema, type Manifest, type TrafficReadResult } from 'kehikot-module-protocol'
 import { askHost, establishBuild, mintTicket, refuseTicket, type AskHostOptions, type Reply } from 'kehikot-module-protocol/serve'
 
+import { readCheckouts } from './checkouts/read.ts'
 import { NETWORK as NET_SAMPLER } from './health/network.ts'
 import { QUALITY } from './health/quality.ts'
 import { SPEED as SPEED_TEST } from './health/speed.ts'
@@ -242,6 +243,9 @@ async function mcp(rpc: Rpc): Promise<Reply> {
  * The doors.
  * ------------------------------------------------------------------ */
 
+/** How Checkouts are read; the tests put their own. */
+export const CHECKOUTS = { read: (project: string | null) => readCheckouts(project) }
+
 export async function answer(
   method: string,
   path: string,
@@ -268,6 +272,16 @@ export async function answer(
     if (method !== 'GET') return bad('Health is read with GET.', 405)
     /* The page carries the person's "Tell agents": `tell=0` when it is off. */
     return ok(await HEALTH.snapshot(query.get('tell') !== '0'))
+  }
+
+  /*
+   * Checkouts, for the page (read-only): a project's worktrees and their sizes from the module that keeps them, and
+   * each running agent conversation's process tree. Read on the page's ask, never on a clock. `checkouts/read.ts`.
+   */
+  if (path === '/api/checkouts') {
+    if (method !== 'GET') return bad('Checkouts are read with GET.', 405)
+    const project = query.get('project')
+    return ok(await CHECKOUTS.read(project && project.startsWith('/') && project.length <= 4096 ? project : null))
   }
 
   /* The machine's network throughput, for the page: counters' rates and executables' names only. */

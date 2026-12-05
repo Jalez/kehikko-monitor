@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { CheckoutsView, useCheckouts, type Read } from '@/view/checkouts'
 
 import type { HeaderItem, PressValue } from 'kehikot-module-protocol'
 import { Cover, coverFor, useKept, useServerStanding } from 'kehikot-module-protocol/client/react'
@@ -78,6 +79,8 @@ export function App() {
   const network = useNetwork(host.where === 'hosted', resting)
   /* Each run of heavy work an agent started on its own is an Inbox item while it runs, and so is a connection Poor or Offline for over a minute (`src/inbox.ts`). */
   useInbox(host.where === 'hosted' ? host.activity : undefined, health.snapshot.outside, health.snapshot.provider, network.net.quality)
+  /* Checkouts: read only while that view is open and on screen, on its own ask. */
+  const checkouts = useCheckouts(host.projectPath ?? null, host.where === 'hosted' && view === 'checkouts' && shown)
 
   /* A colour follows its caller from the moment it first called, whatever the filter or the ranks. */
   useEffect(() => {
@@ -109,6 +112,7 @@ export function App() {
       health={health}
       network={network}
       onSpeed={network.speed}
+      checkouts={checkouts}
       items={items}
       state={state}
       order={order}
@@ -134,6 +138,7 @@ export function Screen({
   onPress = () => {},
   onShow = () => {},
   onSpeed,
+  checkouts,
   now: given,
 }: {
   host: Host
@@ -147,6 +152,8 @@ export function Screen({
   onFilter?: (filter: Filter) => void
   onPress?: (press: Press) => void
   onShow?: (repeat: Repeat) => void
+  /** What the Checkouts view reads (`view/checkouts.tsx`). */
+  checkouts?: { read: Read; again(): void }
   /** Start or cancel the speed test (the Network tile's Test speed, with room). */
   onSpeed?: (action: SpeedAction) => void
   now?: number
@@ -198,6 +205,8 @@ export function Screen({
       <main key={again} data-kehikot-scroll className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-3">
         {cover ? (
           <Cover state={cover} name="Monitor" onRetry={() => setAgain((n) => n + 1)} />
+        ) : state.view === 'checkouts' ? (
+          <CheckoutsView project={host.projectPath ?? null} read={checkouts?.read ?? { state: 'reading' }} onAgain={checkouts?.again ?? (() => {})} />
         ) : state.view === 'health' ? (
           <HealthView snapshot={health.snapshot} judged={ranked} problem={health.problem} now={now} net={network.net} netProblem={network.problem} onSpeed={onSpeed} />
         ) : traffic.problem && !traffic.calls.length ? (
