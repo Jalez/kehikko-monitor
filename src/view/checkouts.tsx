@@ -20,7 +20,7 @@ export function useCheckouts(project: string | null, on: boolean): { read: Read;
     if (!on) return
     let live = true
     setRead({ state: 'reading' })
-    void fetch(`api/checkouts${project ? `?project=${encodeURIComponent(project)}` : ''}`)
+    void fetch(`/api/checkouts${project ? `?project=${encodeURIComponent(project)}` : ''}`)
       .then((response) => (response.ok ? (response.json() as Promise<CheckoutsAnswer>) : Promise.reject(new Error(`${response.status}`))))
       .then((answer) => live && setRead({ state: 'read', answer }))
       .catch(() => live && setRead({ state: 'failed', why: 'Monitor could not read the checkouts. Read again in a moment.' }))
