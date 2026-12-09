@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
-import { bytesSaid, CHECKOUTS_SAID, cpuTimeSaid, groupsOf, totalSaid, type CheckoutsAnswer } from '@/checkouts/model'
+import { bytesSaid, CHECKOUTS_SAID, cpuTimeSaid, groupsOf, totalSaid, whereSaid, type CheckoutsAnswer } from '@/checkouts/model'
+import { coreSaid, IDLE_SAID, idleSummary, longSaid, stopSaid, type IdleNow } from '@/health/sessions'
+import { callerName } from '@/traffic/model'
+import type { CheckoutSize } from 'kehikot-module-protocol'
 
 /**
  * The Checkouts view (read-only): what the open project's worktrees take on the disk, by space — Kehikot's first,
@@ -32,7 +35,47 @@ export function useCheckouts(project: string | null, on: boolean): { read: Read;
   return { read, again }
 }
 
-export function CheckoutsView({ project, read, onAgain }: { project: string | null; read: Read; onAgain(): void }) {
+/**
+ * The view: idle agent conversations that keep using the CPU first, live from the health stream (they are what
+ * a person can act on now), then the worktrees and every conversation, as read.
+ */
+export function CheckoutsView({ project, read, onAgain, idle, platform, now = Date.now() }: { project: string | null; read: Read; onAgain(): void; idle?: IdleNow; platform?: string; now?: number }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      {idle ? <IdleBusy idle={idle} platform={platform} now={now} checkouts={read.state === 'read' ? read.answer.checkouts : []} /> : null}
+      <Checkouts project={project} read={read} onAgain={onAgain} />
+    </div>
+  )
+}
+
+/** "2 idle agent conversations are using 17% of a core (512 MB)", what idle means, and each one: where, its program, its rate now, memory, processes, how long idle, and how to stop it. */
+export function IdleBusy({ idle, platform, now, checkouts }: { idle: IdleNow; platform?: string; now: number; checkouts: readonly CheckoutSize[] }) {
+  if (!idle.sessions.length) return <p className="text-muted-foreground text-xs" data-idle-none>{IDLE_SAID.none}</p>
+  return (
+    <section className="min-w-0 space-y-2" aria-label="Idle agent conversations using the CPU" data-idle-busy>
+      <h2 className="text-xs font-medium">{idleSummary(idle.sessions, bytesSaid)}</h2>
+      <p className="text-muted-foreground text-[11px]">{IDLE_SAID.what}</p>
+      <ul className="space-y-2 text-xs">
+        {idle.sessions.map((one) => (
+          <li key={one.pid} className="min-w-0 rounded-md border p-2" data-idle={one.pid}>
+            <p className="flex min-w-0 justify-between gap-2 font-medium">
+              <span className="truncate" title={one.cwd ?? undefined}>
+                {whereSaid(one.cwd ?? undefined, checkouts)}
+              </span>
+              <span className="text-muted-foreground shrink-0">{one.program}</span>
+            </p>
+            <p className="text-muted-foreground tabular-nums">
+              {coreSaid(one.rate)} now · {bytesSaid(one.rss)} · {one.processes} process{one.processes === 1 ? '' : 'es'} · idle {longSaid(now - one.idleSince)}
+            </p>
+            <p className="text-muted-foreground">{stopSaid(one, platform, callerName)}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function Checkouts({ project, read, onAgain }: { project: string | null; read: Read; onAgain(): void }) {
   if (read.state === 'reading') return <p className="text-muted-foreground text-xs" role="status">Reading…</p>
   if (read.state === 'failed') return <Said line={read.why} onAgain={onAgain} />
   const { answer } = read

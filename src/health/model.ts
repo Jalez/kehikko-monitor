@@ -2,6 +2,7 @@ import { TRAFFIC_HOST_BY } from 'kehikot-module-protocol'
 
 import { callerName, spoken } from '../traffic/model.ts'
 import { outsideSaid, type Outside } from './heavy.ts'
+import type { IdleNow } from './sessions.ts'
 
 /**
  * The health of Kehikot and its modules on this computer, as plain values. Pure and shared by the
@@ -191,6 +192,10 @@ export interface Snapshot {
   outside?: Outside[]
   /** The name the provider of heavy work in turn goes by (its descriptor's `name`), or null when none is; absent from an older server. */
   provider?: string | null
+  /** Idle agent conversations that keep using the CPU (`src/health/sessions.ts`); absent from an older server. */
+  idle?: IdleNow
+  /** The server's operating system (`process.platform`), for where a process is quit by hand; absent from an older server. */
+  platform?: string
 }
 
 export const emptySnapshot = (): Snapshot => ({ at: 0, cores: 1, memory: 0, every: 5, modules: [], self: null, why: '' })
