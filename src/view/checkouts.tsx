@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { bytesSaid, CHECKOUTS_SAID, cpuTimeSaid, groupsOf, totalSaid, whereSaid, type CheckoutsAnswer } from '@/checkouts/model'
@@ -64,8 +64,14 @@ export function IdleBusy({ idle, platform, now, checkouts }: { idle: IdleNow; pl
               </span>
               <span className="text-muted-foreground shrink-0">{one.program}</span>
             </p>
+            {/* Each figure kept on one line ("260 MB", never "260 / MB"); the row wraps between them. */}
             <p className="text-muted-foreground tabular-nums">
-              {coreSaid(one.rate)} now · {bytesSaid(one.rss)} · {one.processes} process{one.processes === 1 ? '' : 'es'} · idle {longSaid(now - one.idleSince)}
+              {[`${coreSaid(one.rate)} now`, bytesSaid(one.rss), `${one.processes} process${one.processes === 1 ? '' : 'es'}`, `idle ${longSaid(now - one.idleSince)}`].map((said, i) => (
+                <Fragment key={i}>
+                  {i ? ' · ' : ''}
+                  <span className="whitespace-nowrap">{said}</span>
+                </Fragment>
+              ))}
             </p>
             <p className="text-muted-foreground">{stopSaid(one, platform, callerName)}</p>
           </li>
@@ -93,7 +99,7 @@ function Checkouts({ project, read, onAgain }: { project: string | null; read: R
           <div key={group.space?.join('/') ?? ''} className="min-w-0 rounded-md border p-2" data-checkout-group={group.space?.join('/') ?? 'other'}>
             <p className="flex min-w-0 justify-between gap-2 text-xs font-medium">
               <span className="truncate">{group.name}</span>
-              <span className="tabular-nums">{bytesSaid(group.bytes)}</span>
+              <span className="shrink-0 whitespace-nowrap tabular-nums">{bytesSaid(group.bytes)}</span>
             </p>
             <ul className="text-muted-foreground mt-1 space-y-0.5 text-xs">
               {group.folders.map((one) => (
@@ -113,11 +119,12 @@ function Checkouts({ project, read, onAgain }: { project: string | null; read: R
         <h2 className="text-xs font-medium">{answer.conversations.length ? CHECKOUTS_SAID.conversations : CHECKOUTS_SAID.noConversations}</h2>
         <ul className="space-y-0.5 text-xs">
           {answer.conversations.map((one) => (
-            <li key={one.pid} className="flex min-w-0 justify-between gap-2" data-conversation={one.pid}>
-              <span className="truncate">
+            /* Wraps: at 200 px the figures go under the name instead of pushing the row wider than the container. */
+            <li key={one.pid} className="flex min-w-0 flex-wrap justify-between gap-x-2" data-conversation={one.pid}>
+              <span className="min-w-0 truncate">
                 {one.where} <span className="text-muted-foreground">({one.program})</span>
               </span>
-              <span className="text-muted-foreground shrink-0 tabular-nums">
+              <span className="text-muted-foreground min-w-0 tabular-nums">
                 {bytesSaid(one.rss)} · {cpuTimeSaid(one.cpu)} · {one.processes} process{one.processes === 1 ? '' : 'es'}
               </span>
             </li>
