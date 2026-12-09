@@ -10,7 +10,9 @@ import { ID } from '../manifest.ts'
 import { heavyOutside, parseProcLines, sessionFrom, type Outside } from '../src/health/heavy.ts'
 import { Held, wanted } from '../src/health/held.ts'
 import { Told } from '../src/health/tell.ts'
-import { crashesIn, parseListeners, parsePs, RING, treeOf, type ModuleHealth, type Point, type Proc, type Snapshot } from '../src/health/model.ts'
+import { crashesIn, parseListeners, RING, treeOf, type ModuleHealth, type Point, type Snapshot } from '../src/health/model.ts'
+import { IdleWatch, parseNamedPs, PS_COLUMNS, type IdleNow, type NamedProc } from '../src/health/sessions.ts'
+import { parseCwds } from '../src/checkouts/model.ts'
 
 /**
  * The health of the processes Kehikot runs on this computer, sampled by Monitor's server.
@@ -23,8 +25,13 @@ import { crashesIn, parseListeners, parsePs, RING, treeOf, type ModuleHealth, ty
  *
  * ## What is looked at
  *
- * - `ps -A -o pid=,ppid=,rss=,time=` every sample: each process's memory and CPU time. CPU is the
- *   time used between two samples, summed over a module's server and everything it started.
+ * - `ps -A -o pid=,ppid=,rss=,time=,etime=,comm=` every sample: each process's memory, CPU time, age and
+ *   executable's name. CPU is the time used between two samples, summed over a module's server and
+ *   everything it started. The same sample says which agent conversations are idle but still use the
+ *   CPU (`IdleWatch`, `src/health/sessions.ts`), and is what the Checkouts view lists conversations from:
+ *   no `ps` of their own.
+ * - `lsof -a -d cwd -p <pids> -Fpn` for an idle conversation newly flagged: its working folder, once per
+ *   process.
  * - `lsof -nP -iTCP -sTCP:LISTEN -Fpn` every `LISTEN_MS`, or sooner when a server's pid is gone:
  *   which pid answers on each registered port.
  * - The registry's file names and each one's `url` (the port), every `REGISTRY_MS`.
@@ -65,6 +72,8 @@ export interface Deps {
   cores: number
   memory: number
   pid: number
+  /** The operating system (`process.platform`): where the person quits a process by hand. */
+  platform?: string
   /** A question to the host from this server (`askHost`): who provides a service, and a notice to one session. */
   ask?: (method: 'services.find' | 'messages.notifySession', params: Record<string, unknown>) => Promise<{ ok: boolean; data?: unknown }>
 }
@@ -89,6 +98,7 @@ export const DEPS: Deps = {
   cores: cpus().length || 1,
   memory: totalmem(),
   pid: process.pid,
+  platform: process.platform,
   ask: askTheHost,
 }
 
@@ -152,7 +162,12 @@ export class Sampler {
   private registryAt = 0
   private listeners = new Map<number, number>()
   private listenAt = 0
-  private procs: Proc[] = []
+  private procs: NamedProc[] = []
+  /** Idle agent conversations still using the CPU, from the same sample. */
+  private readonly idle = new IdleWatch()
+  private idleNow: IdleNow = { sessions: [], burningSince: null }
+  /** The working folder of each flagged conversation, read once per process. */
+  private cwds = new Map<number, string | null>()
   private cpuBefore = new Map<number, number>()
   private sampleBefore = 0
   private rings = new Map<string, Point[]>()
@@ -189,6 +204,12 @@ export class Sampler {
     if (now - this.lastSample >= EVERY_MS - 500) await this.sample()
     this.schedule()
     return this.said()
+  }
+
+  /** This computer's processes as the latest sample saw them, sampling now when it is stale: what Checkouts lists conversations from. */
+  async processes(): Promise<readonly NamedProc[]> {
+    await this.snapshot()
+    return this.procs
   }
 
   /** Which pids belong to which Kehikot module (pid → id), as the last sample saw them. */
@@ -232,7 +253,7 @@ export class Sampler {
       this.hostPorts = host
     }
     try {
-      this.procs = parsePs(await deps.run('ps', ['-A', '-o', 'pid=,ppid=,rss=,time='], 5_000))
+      this.procs = parseNamedPs(await deps.run('ps', ['-A', '-o', PS_COLUMNS], 5_000))
       this.why = ''
     } catch (error) {
       this.why = `Monitor could not list this computer's processes: ${error instanceof Error ? error.message : String(error)}`
@@ -294,6 +315,8 @@ export class Sampler {
     for (const id of [...this.rings.keys()]) if (!this.modules.has(id)) this.rings.delete(id)
     this.ownersMap = ownersMap
     this.selfPoint = cost(deps.pid) ?? this.selfPoint
+    this.idle.see(this.procs, this.cpuBefore, seconds, now)
+    this.idleNow = { sessions: await this.idleSessions(ownersMap), burningSince: this.idle.burningSince() }
     this.cpuBefore = new Map(this.procs.map((proc) => [proc.pid, proc.cpu]))
     this.sampleBefore = now
     this.lastSample = now
@@ -302,6 +325,19 @@ export class Sampler {
   }
 
   private hostPorts: number[] = []
+
+  /** The flagged conversations with their folders (one `lsof` for those not read yet) and the module that started each, if one did. */
+  private async idleSessions(owners: ReadonlyMap<number, string>): Promise<IdleNow['sessions']> {
+    const flagged = this.idle.flagged()
+    const live = new Set(flagged.map((one) => one.pid))
+    for (const pid of [...this.cwds.keys()]) if (!live.has(pid)) this.cwds.delete(pid)
+    const unread = flagged.filter((one) => !this.cwds.has(one.pid)).map((one) => one.pid)
+    if (unread.length) {
+      const read = parseCwds(await this.deps.run('lsof', ['-a', '-d', 'cwd', '-p', unread.join(','), '-Fpn'], 5_000).catch(() => ''))
+      for (const pid of unread) this.cwds.set(pid, read.get(pid) ?? null)
+    }
+    return flagged.map((one) => ({ ...one, cwd: this.cwds.get(one.pid) ?? null, by: owners.get(one.pid) ?? null }))
+  }
 
   /** Heavy work an agent session started on its own, with its session once per process; told to it when that is due. */
   private async lookForHeavy(now: number): Promise<void> {
@@ -403,7 +439,7 @@ export class Sampler {
         crashedAt: day(this.logs.get(id)?.crashes),
       }
     })
-    return { at: this.lastSample, cores: this.deps.cores, memory: this.deps.memory, every: EVERY_MS / 1000, modules, self: this.selfPoint, why: this.why, outside: this.outside, provider: this.provider?.name ?? null }
+    return { at: this.lastSample, cores: this.deps.cores, memory: this.deps.memory, every: EVERY_MS / 1000, modules, self: this.selfPoint, why: this.why, outside: this.outside, provider: this.provider?.name ?? null, idle: this.idleNow, platform: this.deps.platform }
   }
 }
 

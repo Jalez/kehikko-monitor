@@ -77,8 +77,8 @@ export function App() {
   const health = useHealth(host.where === 'hosted', resting, undefined, undefined, tell)
   /* The machine's network throughput, as the server pushes it: the Health view's Network tile and a footer readout, in both views. */
   const network = useNetwork(host.where === 'hosted', resting)
-  /* Each run of heavy work an agent started on its own is an Inbox item while it runs, and so is a connection Poor or Offline for over a minute (`src/inbox.ts`). */
-  useInbox(host.where === 'hosted' ? host.activity : undefined, health.snapshot.outside, health.snapshot.provider, network.net.quality)
+  /* Each run of heavy work an agent started on its own is an Inbox item while it runs, and so is a connection Poor or Offline for over a minute, and idle agent conversations that keep using the CPU (`src/inbox.ts`). */
+  useInbox(host.where === 'hosted' ? host.activity : undefined, health.snapshot.outside, health.snapshot.provider, network.net.quality, health.snapshot)
   /* Checkouts: read only while that view is open and on screen, on its own ask. */
   const checkouts = useCheckouts(host.projectPath ?? null, host.where === 'hosted' && view === 'checkouts' && shown)
 
@@ -206,7 +206,7 @@ export function Screen({
         {cover ? (
           <Cover state={cover} name="Monitor" onRetry={() => setAgain((n) => n + 1)} />
         ) : state.view === 'checkouts' ? (
-          <CheckoutsView project={host.projectPath ?? null} read={checkouts?.read ?? { state: 'reading' }} onAgain={checkouts?.again ?? (() => {})} />
+          <CheckoutsView project={host.projectPath ?? null} read={checkouts?.read ?? { state: 'reading' }} onAgain={checkouts?.again ?? (() => {})} idle={health.snapshot.idle} platform={health.snapshot.platform} now={health.snapshot.at} />
         ) : state.view === 'health' ? (
           <HealthView snapshot={health.snapshot} judged={ranked} problem={health.problem} now={now} net={network.net} netProblem={network.problem} onSpeed={onSpeed} />
         ) : traffic.problem && !traffic.calls.length ? (

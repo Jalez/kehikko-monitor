@@ -5,7 +5,8 @@ import type { CheckoutSize } from 'kehikot-module-protocol'
 import { readCheckouts, type ReadDeps } from '../checkouts/read.ts'
 import { answer, CHECKOUTS } from '../doors.ts'
 import { Screen } from '../src/app.tsx'
-import { conversationCosts, groupsOf, NOT_KEHIKOTS, parseCwds, parseNamedPs, totalSaid, whereSaid } from '../src/checkouts/model.ts'
+import { CHECKOUTS_SAID, conversationCosts, groupsOf, NOT_KEHIKOTS, parseCwds, totalSaid, whereSaid } from '../src/checkouts/model.ts'
+import { parseNamedPs } from '../src/health/sessions.ts'
 import { headerItems, type HeaderState } from '../src/header.ts'
 import type { Host } from '../src/wire/use-kehikot.ts'
 
@@ -34,7 +35,7 @@ describe('the model', () => {
   })
 
   test('each agent conversation with everything it started, named by the space it works in', () => {
-    const procs = parseNamedPs(['  10     1  1000   1:00.00 /usr/local/bin/claude', '  11    10  2000   0:30.00 node', '  12    11   500   0:10.00 bun', '  20     1  4000   2:00.00 codex', '  21    20   100   0:01.00 claude', '  30     1  9000  10:00.00 Safari'].join('\n'))
+    const procs = parseNamedPs(['  10     1  1000   1:00.00 01:00:00 /usr/local/bin/claude', '  11    10  2000   0:30.00 59:00 node', '  12    11   500   0:10.00 00:10 bun', '  20     1  4000   2:00.00 1-02:00:00 codex', '  21    20   100   0:01.00 05:00 claude', '  30     1  9000  10:00.00 3-00:00:00 Safari'].join('\n'))
     const cwds = parseCwds('p10\nn/p-worktrees/auth/login/src\np20\nn/elsewhere/repo\n')
     const costs = conversationCosts(procs, cwds, sizes)
     expect(costs.map((one) => [one.program, one.where, one.processes, one.rss, one.cpu])).toEqual([
@@ -47,11 +48,25 @@ describe('the model', () => {
 })
 
 describe('reading', () => {
-  const stub = (said: Partial<ReadDeps>): ReadDeps => ({ run: async () => '', ...said })
+  /* No real process is ever listed: the processes are a fixture, as the sampler's one ps would say them. */
+  const stub = (said: Partial<ReadDeps>): ReadDeps => ({ run: async () => '', procs: async () => [], ...said })
 
-  test('with no keeper running, no sizes and why', async () => {
-    const read = await readCheckouts('/p', stub({ find: (async () => ({ ok: false, why: 'Nothing here provides checkouts.keeper.' })) as never }))
-    expect(read).toEqual({ keeper: null, why: 'Nothing here provides checkouts.keeper.', checkouts: [], conversations: [] })
+  test('with no keeper running, no sizes, and how to get the module that keeps worktrees', async () => {
+    const read = await readCheckouts('/p', stub({ find: (async () => ({ ok: false, why: 'Nothing here provides checkouts.keeper (keeps the worktrees on this computer).' })) as never }))
+    expect(read).toEqual({ keeper: null, why: CHECKOUTS_SAID.noKeeper, checkouts: [], conversations: [] })
+  })
+
+  test('conversations come from the sampler’s processes; ps is never run here, lsof only for the folders', async () => {
+    const ran: string[] = []
+    const read = await readCheckouts(
+      null,
+      stub({
+        run: async (file, args) => (ran.push(`${file} ${args.join(' ')}`), file === 'lsof' ? 'p10\nn/w/spare\n' : ''),
+        procs: async () => parseNamedPs('10 1 1000 1:00.00 01:00:00 claude\n11 10 1000 0:01.00 01:00:00 node'),
+      }),
+    )
+    expect(read.conversations).toMatchObject([{ pid: 10, program: 'claude', where: 'spare', processes: 2 }])
+    expect(ran).toEqual(['lsof -a -d cwd -p 10 -Fpn'])
   })
 
   test('the sizes are asked of the keeper’s sizes route, as this module, for the project', async () => {

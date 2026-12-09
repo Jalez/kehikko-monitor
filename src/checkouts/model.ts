@@ -1,7 +1,8 @@
 import type { CheckoutSize } from 'kehikot-module-protocol'
 
-import { AGENT } from '@/health/heavy'
-import { cpuSeconds, treeOf, type Proc } from '@/health/model'
+import { agentTrees, type NamedProc } from '@/health/sessions'
+
+export type { NamedProc }
 
 /**
  * Checkouts (read-only): what the worktrees of the open project take on the disk, by space, and what each
@@ -42,22 +43,6 @@ export function groupsOf(checkouts: readonly CheckoutSize[]): CheckoutGroup[] {
 
 /* ---- conversations ---- */
 
-/** A process as `ps -A -o pid=,ppid=,rss=,time=,comm=` says it. */
-export interface NamedProc extends Proc {
-  command: string
-}
-
-/** `ps -A -o pid=,ppid=,rss=,time=,comm=`: one process a line, rss in KiB. Lines that do not read are skipped. */
-export function parseNamedPs(text: string): NamedProc[] {
-  const out: NamedProc[] = []
-  for (const line of text.split('\n')) {
-    const [pid, ppid, rss, time, ...command] = line.trim().split(/\s+/)
-    const proc = { pid: Number(pid), ppid: Number(ppid), rss: Number(rss) * 1024, cpu: cpuSeconds(time ?? ''), command: command.join(' ') }
-    if (Number.isInteger(proc.pid) && proc.pid > 0 && Number.isInteger(proc.ppid) && Number.isFinite(proc.rss) && Number.isFinite(proc.cpu) && proc.command) out.push(proc)
-  }
-  return out
-}
-
 /** `lsof -a -d cwd -p <pids> -Fpn`: each pid's working directory. */
 export function parseCwds(text: string): Map<number, string> {
   const out = new Map<number, string>()
@@ -83,7 +68,6 @@ export interface ConversationCost {
   cpu: number
 }
 
-const isAgent = (command: string): string | null => AGENT.exec(command)?.[1] ?? null
 const last = (path: string): string => path.split('/').filter(Boolean).at(-1) ?? path
 
 /** Where a folder is, said: the space whose worktree holds it, else its last name. */
@@ -97,24 +81,18 @@ export function whereSaid(cwd: string | undefined, checkouts: readonly CheckoutS
 
 /**
  * Each agent conversation running on this computer — an agent CLI not started by another agent CLI — with the
- * cost of everything it started. The biggest first.
+ * cost of everything it started (`agentTrees`, the one grouping the idle check uses too). The biggest first.
  */
 export function conversationCosts(procs: readonly NamedProc[], cwds: ReadonlyMap<number, string>, checkouts: readonly CheckoutSize[]): ConversationCost[] {
-  const byPid = new Map(procs.map((one) => [one.pid, one]))
-  const roots = procs.filter((one) => isAgent(one.command) && !isAgent(byPid.get(one.ppid)?.command ?? ''))
-  const others = new Set(roots.map((one) => one.pid))
-  return roots
-    .map((root) => {
-      const tree = treeOf(root.pid, procs, others).map((pid) => byPid.get(pid)).filter((one): one is NamedProc => one !== undefined)
-      return {
-        pid: root.pid,
-        program: isAgent(root.command)!,
-        where: whereSaid(cwds.get(root.pid), checkouts),
-        processes: tree.length,
-        rss: tree.reduce((sum, one) => sum + one.rss, 0),
-        cpu: tree.reduce((sum, one) => sum + one.cpu, 0),
-      }
-    })
+  return agentTrees(procs)
+    .map(({ root, program, procs: tree }) => ({
+      pid: root.pid,
+      program,
+      where: whereSaid(cwds.get(root.pid), checkouts),
+      processes: tree.length,
+      rss: tree.reduce((sum, one) => sum + one.rss, 0),
+      cpu: tree.reduce((sum, one) => sum + one.cpu, 0),
+    }))
     .sort((a, b) => b.rss - a.rss)
 }
 
@@ -163,4 +141,14 @@ export const CHECKOUTS_SAID = {
   none: 'This project has no worktrees.',
   conversations: 'Running agent conversations, each with everything it started.',
   noConversations: 'No agent conversation is running on this computer.',
+  /**
+   * No module here keeps worktrees (`checkouts.keeper`): how to get one, without naming it — Monitor names no other
+   * module. The modules list in Kehikot tags the one that does "worktrees".
+   */
+  noKeeper: 'No module here keeps worktrees, so Monitor cannot say what they take. Add the module tagged “worktrees” from the modules list in Kehikot (or update it, if it is there already), then press Read again.',
 } as const
+
+/** Why there are no sizes, in the person's words: what the host said, except that nothing provides the keeper, which says how to get one. */
+export function noSizesSaid(why: string): string {
+  return why.startsWith('Nothing here provides checkouts.keeper') ? CHECKOUTS_SAID.noKeeper : why
+}
