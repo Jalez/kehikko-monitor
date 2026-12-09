@@ -232,9 +232,9 @@ describe('the sampler', () => {
     },
   }
 
-  test('registry and host ports are read as they are printed', () => {
+  test('registry and host ports are read as they are printed', async () => {
     /* `roadmap.diff.json` registers kehikot.diff: the old spelling is the same module. */
-    expect(new Map(registered(join(machine, 'modules')))).toEqual(new Map([['kehikot.kanban', 4180], ['kehikot.diff', 4190]]))
+    expect(new Map(await registered(join(machine, 'modules')))).toEqual(new Map([['kehikot.kanban', 4180], ['kehikot.diff', 4190]]))
     expect(hostPorts({ KEHIKOT_ORIGINS: 'http://127.0.0.1:4170,http://localhost:4171' })).toEqual([4170, 4171])
   })
 
