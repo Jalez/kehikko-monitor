@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { cpus, homedir, totalmem } from 'node:os'
 import { join } from 'node:path'
 
@@ -34,9 +34,11 @@ import { parseCwds } from '../src/checkouts/model.ts'
  *   process.
  * - `lsof -nP -iTCP -sTCP:LISTEN -Fpn` every `LISTEN_MS`, or sooner when a server's pid is gone:
  *   which pid answers on each registered port.
- * - The registry's file names and each one's `url` (the port), every `REGISTRY_MS`.
+ * - The registry's file names and each one's `url` (the port), every `REGISTRY_MS`; a registration is
+ *   read again only when its size or time changed.
  * - Each module's log under the logs folder, every `LOGS_MS` and only when its size or time
  *   changed: the host's start markers and crash lines (`crashesIn`). Nothing else of it is kept.
+ * - Every file read is asynchronous (`Files`): nothing on the timer holds the server's thread.
  * - `ps -A -o pid=,ppid=,pcpu=,args=` every `HEAVY_MS`: heavy work an agent session started on its
  *   own, outside the provider of heavy work in turn here if there is one (`services.find`, every `PROVIDER_MS`: its
  *   descriptor's `marks` say which runs are in turn). Each command line is classified into one word
@@ -74,6 +76,8 @@ export interface Deps {
   pid: number
   /** The operating system (`process.platform`): where the person quits a process by hand. */
   platform?: string
+  /** The registry's and the logs' files, read asynchronously (`FILES` when absent). */
+  files?: Files
   /** A question to the host from this server (`askHost`): who provides a service, and a notice to one session. */
   ask?: (method: 'services.find' | 'messages.notifySession', params: Record<string, unknown>) => Promise<{ ok: boolean; data?: unknown }>
 }
@@ -112,26 +116,71 @@ export function places(deps: Pick<Deps, 'env' | 'home'>) {
   }
 }
 
-/** The registered modules and their ports, from the registry's file names and each one's `url`. */
-export function registered(dir: string): Map<string, number | null> {
+/**
+ * The file reads the sampler makes on its timer: all of them asynchronous, so a slow disk or an antivirus scan never
+ * holds the server's one thread. `test/async-reads.test.ts` fails on a synchronous one in the sampler.
+ */
+export interface Files {
+  readdir(dir: string): Promise<string[]>
+  stat(path: string): Promise<{ size: number; mtimeMs: number }>
+  readFile(path: string): Promise<string>
+}
+
+export const FILES: Files = {
+  readdir: (dir) => readdir(dir),
+  stat: (path) => stat(path),
+  readFile: (path) => readFile(path, 'utf8'),
+}
+
+/** What was read of one file: its size and time then, and what it said. Read again only when either changed. */
+export interface Seen<T> {
+  size: number
+  mtime: number
+  said: T
+}
+
+/** The port a registration's `url` names; null when it names none or does not read (still a module: shown as not running). */
+function portOf(text: string): number | null {
+  try {
+    const url = (JSON.parse(text) as { url?: unknown }).url
+    return typeof url === 'string' ? Number(new URL(url).port) || null : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The registered modules and their ports, from the registry's file names and each one's `url`. Each file is
+ * stat'ed, and read only when its size or time changed since `held` saw it (`held` is updated: names gone are
+ * dropped). The stats go at once; nothing here blocks.
+ */
+export async function registered(dir: string, files: Files = FILES, held: Map<string, Seen<number | null>> = new Map()): Promise<Map<string, number | null>> {
   const out = new Map<string, number | null>()
   let names: string[] = []
   try {
-    names = readdirSync(dir).filter((name) => name.endsWith('.json')).sort()
+    names = (await files.readdir(dir)).filter((name) => name.endsWith('.json')).sort()
   } catch {
+    held.clear()
     return out
   }
-  for (const name of names) {
-    const id = name.slice(0, -5).replace(/^roadmap\./, 'kehikot.')
-    let port: number | null = null
-    try {
-      const url = (JSON.parse(readFileSync(join(dir, name), 'utf8')) as { url?: unknown }).url
-      if (typeof url === 'string') port = Number(new URL(url).port) || null
-    } catch {
-      /* A registration that does not read still names a module: shown as not running. */
-    }
-    out.set(id, port)
-  }
+  for (const name of [...held.keys()]) if (!names.includes(name)) held.delete(name)
+  const ports = await Promise.all(
+    names.map(async (name) => {
+      const path = join(dir, name)
+      try {
+        const { size, mtimeMs } = await files.stat(path)
+        const was = held.get(name)
+        if (was && was.size === size && was.mtime === mtimeMs) return was.said
+        const said = portOf(await files.readFile(path))
+        held.set(name, { size, mtime: mtimeMs, said })
+        return said
+      } catch {
+        held.delete(name)
+        return null
+      }
+    }),
+  )
+  names.forEach((name, i) => out.set(name.slice(0, -5).replace(/^roadmap\./, 'kehikot.'), ports[i] ?? null))
   return out
 }
 
@@ -176,6 +225,8 @@ export class Sampler {
   /** Which pids belong to which module at the last sample: for the network's busiest processes. */
   private ownersMap = new Map<number, string>()
 
+  /** Each registration as last read: read again only when its size or time changed. */
+  private readonly registry = new Map<string, Seen<number | null>>()
   private logs = new Map<string, { size: number; mtime: number; crashes: number[] }>()
   private logsAt = 0
 
@@ -246,7 +297,7 @@ export class Sampler {
     const now = deps.now()
     const where = places(deps)
     if (now - this.registryAt >= REGISTRY_MS || !this.registryAt) {
-      this.modules = registered(where.registry)
+      this.modules = await registered(where.registry, deps.files ?? FILES, this.registry)
       const host = hostPorts(deps.env)
       if (host.length) this.modules.set(TRAFFIC_HOST_BY, host[0] as number)
       this.registryAt = now
@@ -320,7 +371,7 @@ export class Sampler {
     this.cpuBefore = new Map(this.procs.map((proc) => [proc.pid, proc.cpu]))
     this.sampleBefore = now
     this.lastSample = now
-    if (now - this.logsAt >= LOGS_MS || !this.logsAt) this.readLogs(where.logs, now)
+    if (now - this.logsAt >= LOGS_MS || !this.logsAt) await this.readLogs(where.logs, now)
     if (now - this.heavyAt >= HEAVY_MS || !this.heavyAt) await this.lookForHeavy(now)
   }
 
@@ -400,27 +451,27 @@ export class Sampler {
     return this.listeners.get(port)
   }
 
-  private readLogs(dir: string, now: number): void {
+  /** Each module's log, stat'ed all at once; read only when its size or time changed. */
+  private async readLogs(dir: string, now: number): Promise<void> {
     this.logsAt = now
-    for (const id of this.modules.keys()) {
-      if (id === TRAFFIC_HOST_BY) continue
-      const file = join(dir, 'modules', `${id.replace(/[^A-Za-z0-9._@-]/g, '_')}.log`)
-      let stat: { size: number; mtimeMs: number }
-      try {
-        stat = statSync(file)
-      } catch {
-        this.logs.delete(id)
-        continue
-      }
-      const held = this.logs.get(id)
-      if (held && held.size === stat.size && held.mtime === stat.mtimeMs) continue
-      try {
-        /* The host bounds each log to 512 KiB; only the markers and crash lines are looked at. */
-        this.logs.set(id, { size: stat.size, mtime: stat.mtimeMs, crashes: crashesIn(readFileSync(file, 'utf8'), stat.mtimeMs) })
-      } catch {
-        this.logs.delete(id)
-      }
-    }
+    const files = this.deps.files ?? FILES
+    for (const id of [...this.logs.keys()]) if (!this.modules.has(id)) this.logs.delete(id)
+    await Promise.all(
+      [...this.modules.keys()]
+        .filter((id) => id !== TRAFFIC_HOST_BY)
+        .map(async (id) => {
+          const file = join(dir, 'modules', `${id.replace(/[^A-Za-z0-9._@-]/g, '_')}.log`)
+          try {
+            const { size, mtimeMs } = await files.stat(file)
+            const held = this.logs.get(id)
+            if (held && held.size === size && held.mtime === mtimeMs) return
+            /* The host bounds each log to 512 KiB; only the markers and crash lines are looked at. */
+            this.logs.set(id, { size, mtime: mtimeMs, crashes: crashesIn(await files.readFile(file), mtimeMs) })
+          } catch {
+            this.logs.delete(id)
+          }
+        }),
+    )
   }
 
   /** What is held, as one snapshot. */
