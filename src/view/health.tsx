@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/button'
 import { ChartContainer, type ChartConfig } from '@/components/ui/chart'
 import {
   average,
-  cpuSaid,
   crashesSaid,
   detailOf,
   memorySaid,
@@ -23,21 +22,21 @@ import { emptyNet, networkChartSaid, rateSaid, topSaid, type NetSnapshot } from 
 import { emptyQuality, hostSaid, SPEED_SAID, speedSaid, verdictSaid, withLatency, type QualityLevel, type SpeedState, type Verdict } from '@/health/quality'
 import type { SpeedAction } from '@/wire/use-network'
 import { Plot } from '@/view/plot'
-import { cpuTip, HEAD_HEIGHT, memoryTip, networkLayout, networkTip, niceTop, PAD_X, PAD_Y, ROW_GAP, SUB_HEIGHT, tileLayout, type TileLayout } from '@/view/tiles'
+import { HEAD_HEIGHT, memoryTip, networkLayout, networkTip, niceTop, PAD_X, PAD_Y, ROW_GAP, SUB_HEIGHT, type TileLayout } from '@/view/tiles'
 import { useBox } from '@/view/use-box'
 
 /**
  * The Health view: how heavy and how well Kehikot and its modules are running on this computer, at
- * a glance. Two tiles — CPU and memory — each with its number in words and
- * a small chart that is an image of the same sentence — and the Network tile under them, the
- * computer's download and upload in one chart of two series; then, as the container grows, one line when a module
- * crashed in the last hour and a table of every running module. The page measures its own box (`useBox`), as
+ * a glance. The Memory tile — its number in words and a small chart that is an image of the same
+ * sentence — and the Network tile under it, the computer's download and upload in one chart of two
+ * series; then, as the container grows, one line when a module crashed in the last hour and a table of
+ * every running module with its CPU and memory (who uses it). There is no CPU chart here: the one CPU
+ * chart is the whole computer's, in the module that decides when heavy work runs. The page measures its own box (`useBox`), as
  * Test runs does, because a container on a canvas is sized by the person, not by the window.
  *
  * Never colour alone: a level is a word (`warning`, `critical`) beside its colour.
  */
 
-const CPU: ChartConfig = { cpu: { label: 'CPU (cores)', color: 'var(--series-1)' } }
 const MEMORY: ChartConfig = { gb: { label: 'Memory (GB)', color: 'var(--series-3)' } }
 /*
  * Three series in one chart: download and upload, each its own colour, the upload's line dashed; and the
@@ -107,17 +106,13 @@ function Shown({ snapshot, judged, problem, now, detail, width, net, netProblem,
 }
 
 function Tiles({ snapshot, width, net, netProblem, roomy, onSpeed }: { snapshot: Snapshot; width: number | null; net: NetSnapshot; netProblem: string | null; roomy: boolean; onSpeed?: (action: SpeedAction) => void }) {
-  const layout = tileLayout(width)
+  /* Each tile is the whole row wide, as the Network tile always was. */
+  const layout = networkLayout(width, false)
   const sum = totals(snapshot)
-  const over = totalsOver(snapshot).map((one) => ({ at: one.at, cpu: Math.round(one.cpu * 100) / 100, rss: one.rss, gb: Math.round((one.rss / 1e9) * 100) / 100 }))
+  const over = totalsOver(snapshot).map((one) => ({ at: one.at, rss: one.rss, gb: Math.round((one.rss / 1e9) * 100) / 100 }))
   return (
     /* No cards: the grid's 1 px gap shows the border colour between tiles, which stand on the page's own background. */
-    <div className="bg-border grid min-w-0 shrink-0 grid-cols-1 gap-px @min-[360px]:grid-cols-2" data-testid="tiles" data-axes={layout.axes} data-compact={layout.compact}>
-      <Tile layout={layout} title="CPU" value={percent(sum.cpu)} sub={`${sum.running} running · ${snapshot.cores} cores`} testId="tile-cpu">
-        <Plot said={cpuSaid(snapshot)} count={over.length > 1 ? over.length : 0} kind="line" height={layout.plot} tip={(i) => cpuTip(over[i] as (typeof over)[number], snapshot.cores)} testId="tile-cpu">
-          {(active) => (over.length > 1 ? <AreaPlot data={over} dataKey="cpu" config={CPU} axes={layout.axes} active={active} format={(v) => percent(v)} /> : null)}
-        </Plot>
-      </Tile>
+    <div className="bg-border grid min-w-0 shrink-0 grid-cols-1 gap-px" data-testid="tiles" data-axes={layout.axes} data-compact={layout.compact}>
       <Tile layout={layout} title="Memory" value={sizeSaid(sum.rss)} sub={snapshot.memory ? `of ${sizeSaid(snapshot.memory)}` : 'resident'} testId="tile-memory">
         <Plot said={memorySaid(snapshot)} count={over.length > 1 ? over.length : 0} kind="line" height={layout.plot} tip={(i) => memoryTip(over[i] as (typeof over)[number], snapshot.memory)} testId="tile-memory">
           {(active) => (over.length > 1 ? <AreaPlot data={over} dataKey="gb" config={MEMORY} axes={layout.axes} active={active} format={(v) => `${v} GB`} /> : null)}
@@ -133,7 +128,7 @@ function Tiles({ snapshot, width, net, netProblem, roomy, onSpeed }: { snapshot:
  * connection's round trip as a third on its own scale — with the connection's verdict in its head line
  * ("Good · 24 ms · 0% loss"; narrow, "Good · 24 ms") and the rates under it as the legend. Narrow, the
  * chart is a sparkline with no axes; wide, it has axes and, with room to spare, each host's round trip
- * and loss, the speed test and the busiest processes under it. It spans both columns.
+ * and loss, the speed test and the busiest processes under it.
  */
 function NetworkTile({ net, problem, width, roomy, onSpeed }: { net: NetSnapshot; problem: string | null; width: number | null; roomy: boolean; onSpeed?: (action: SpeedAction) => void }) {
   const layout = networkLayout(width, roomy)
@@ -156,7 +151,6 @@ function NetworkTile({ net, problem, width, roomy, onSpeed }: { net: NetSnapshot
   return (
     <Tile
       layout={layout}
-      className="@min-[360px]:col-span-2"
       style={{ '--color-down': NETWORK.down?.color, '--color-up': NETWORK.up?.color, '--color-ms': NETWORK.ms?.color } as React.CSSProperties}
       title="Network"
       value={verdictSaid(quality.verdict, layout.compact)}

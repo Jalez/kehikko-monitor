@@ -178,17 +178,20 @@ describe('judging', () => {
     expect(goneSaid('restarts')).toContain('no longer tracks restarts')
     expect(goneSaid('disk')).toContain('moved to the Worktrees module')
     expect(healthSaid(snapshotOf(NOW), NOW)).toContain('Diff crashed in the last hour.')
+    /* Who uses the CPU is each module's line; no total of Kehikot's CPU in cores. */
+    expect(healthSaid(snapshotOf(NOW), NOW)).toMatch(/^Kehikot and \d+ running modules hold /)
+    expect(healthSaid(snapshotOf(NOW), NOW, 'processes')).not.toMatch(/of \d+ cores/)
   })
 })
 
 describe('the footer’s health', () => {
   const base = { paused: false, rows: [], repeating: 0, budgets: [], gap: false, problem: null }
-  test('the worst module, CPU as a meter of the cores and memory; nothing of the disk', () => {
+  test('the worst module and memory; no CPU meter, nothing of the disk', () => {
     const snapshot = snapshotOf(NOW)
     const items = footerItems({ ...base, health: { snapshot, judged: judged(snapshot, NOW) } })
     expect(footerItemsSchema.safeParse(items).success).toBe(true)
     expect(items.find((i) => i.id === 'worst')).toMatchObject({ kind: 'text', text: 'Diff: crashed in the last hour', level: 'critical' })
-    expect(items.find((i) => i.id === 'cpu')).toMatchObject({ kind: 'meter', label: 'CPU', text: '134% · 10 cores' })
+    expect(items.find((i) => i.id === 'cpu')).toBeUndefined()
     expect(items.find((i) => i.id === 'memory')).toMatchObject({ text: '960 MB memory' })
     expect(items.find((i) => i.id === 'disk')).toBeUndefined()
     expect(items.at(-1)).toMatchObject({ id: 'clear' })
@@ -199,7 +202,7 @@ describe('the footer’s health', () => {
     snapshot.modules = snapshot.modules.filter((m) => m.id === 'kehikko' || m.id === 'kehikot.review')
     const items = footerItems({ ...base, health: { snapshot, judged: judged(snapshot, NOW) } })
     expect(items.find((i) => i.id === 'worst')).toMatchObject({ text: 'Busiest: Kehikot · 10% CPU, 500 MB', level: 'normal' })
-    expect(footerItems({ ...base, health: { snapshot: { ...snapshot, at: 0 }, judged: [] } }).some((i) => i.id === 'cpu')).toBe(false)
+    expect(footerItems({ ...base, health: { snapshot: { ...snapshot, at: 0 }, judged: [] } }).some((i) => i.id === 'memory')).toBe(false)
   })
 })
 

@@ -1,5 +1,6 @@
 // Photographs Monitor's Checkouts view in a fixture (visual/fixture.tsx, built into visual/out/) at the widths a
-// container is drawn at, 380, 280 and 200 px, light and dark: idle conversations flagged (the summary, each one with
+// container is drawn at, 380, 280 and 200 px, light and dark: the Health view (Memory, Network and the modules
+// table; no CPU chart), and the Checkouts view: idle conversations flagged (the summary, each one with
 // how to stop it, and how to get the module that keeps worktrees), and nothing flagged. Writes PNGs to
 // visual/shots/ and fails when a page is wider than its window or the page threw.
 //
@@ -32,6 +33,7 @@ const THEMES = ['light', 'dark']
 const CASES = [
   { name: 'idle-flags', query: 'case=flags', wait: '[data-idle-busy]' },
   { name: 'idle-none', query: 'case=none', wait: '[data-idle-none]' },
+  { name: 'health', query: 'case=health', wait: '[data-testid="tile-memory"]' },
 ]
 
 const browser = await chromium.launch()
