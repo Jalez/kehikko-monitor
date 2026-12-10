@@ -287,14 +287,9 @@ export function totals(snapshot: Snapshot): Totals {
  * Sentences: the chart's words, the footer's and the tool's.
  * ------------------------------------------------------------------ */
 
-export function cpuSaid(snapshot: Snapshot): string {
-  const sum = totals(snapshot)
-  return `Kehikot and ${sum.running - (snapshot.modules.some((m) => m.id === TRAFFIC_HOST_BY && m.running) ? 1 : 0)} running modules use ${percent(sum.cpu)} CPU (${percent(sum.cpu / Math.max(1, snapshot.cores))} of ${snapshot.cores} cores).`
-}
-
 export function memorySaid(snapshot: Snapshot): string {
   const sum = totals(snapshot)
-  return `They hold ${sizeSaid(sum.rss)} of memory${snapshot.memory ? `, ${percent(sum.rss / snapshot.memory)} of this computer's ${sizeSaid(snapshot.memory)}` : ''}.`
+  return `Kehikot and ${sum.running - (snapshot.modules.some((m) => m.id === TRAFFIC_HOST_BY && m.running) ? 1 : 0)} running modules hold ${sizeSaid(sum.rss)} of memory${snapshot.memory ? `, ${percent(sum.rss / snapshot.memory)} of this computer's ${sizeSaid(snapshot.memory)}` : ''}.`
 }
 
 /**
@@ -356,7 +351,7 @@ export function healthSaid(snapshot: Snapshot, now: number, view: HealthView = '
     return `${nameOf(m.id)}${m.id === TRAFFIC_HOST_BY ? '' : ` (${m.id})`}: ${m.running ? `${percent(cpu)} CPU, ${sizeSaid(m.now?.rss ?? 0)}, ${m.procs} ${m.procs === 1 ? 'process' : 'processes'}` : 'not running'}`
   }
   if (view === 'now') {
-    lines.push(`${cpuSaid(snapshot)} ${memorySaid(snapshot)}`)
+    lines.push(memorySaid(snapshot))
     const flagged = all.filter((one) => one.level !== 'normal')
     lines.push('', flagged.length ? 'Worth a look, the worst first:' : 'Nothing needs a look right now. The busiest:')
     lines.push(...(flagged.length ? flagged : all.filter((one) => byId.get(one.id)?.running).slice(0, 5)).map((one) => `- ${one.name}: ${one.said}${one.level === 'critical' ? ' (critical)' : one.level === 'warn' ? ' (warning)' : ''}`))
@@ -365,7 +360,7 @@ export function healthSaid(snapshot: Snapshot, now: number, view: HealthView = '
     if (crashed || outside) lines.push('', ...(crashed ? [`${crashed}.`] : []), ...(outside ? [`${outside}.`] : []))
   }
   if (view === 'processes') {
-    lines.push(`${cpuSaid(snapshot)} ${memorySaid(snapshot)} Sampled every ${snapshot.every} s; CPU is the average of the last 30 seconds.`, '')
+    lines.push(`${memorySaid(snapshot)} Sampled every ${snapshot.every} s; each module's CPU is the average of its last 30 seconds.`, '')
     const ordered = [...snapshot.modules].sort((a, b) => average(b.points.slice(-6)) - average(a.points.slice(-6)) || (b.now?.rss ?? 0) - (a.now?.rss ?? 0))
     lines.push(...ordered.map((m) => `- ${row(m)}`))
   }
@@ -377,13 +372,12 @@ export function healthSaid(snapshot: Snapshot, now: number, view: HealthView = '
  * The page: what its charts draw, and how much it shows for its size.
  * ------------------------------------------------------------------ */
 
-/** Every module's CPU and memory added up at each sample, oldest first: the glance charts' line. */
-export function totalsOver(snapshot: Snapshot): Array<{ at: number; cpu: number; rss: number }> {
-  const at = new Map<number, { at: number; cpu: number; rss: number }>()
+/** Every module's memory added up at each sample, oldest first: the Memory chart's line. */
+export function totalsOver(snapshot: Snapshot): Array<{ at: number; rss: number }> {
+  const at = new Map<number, { at: number; rss: number }>()
   for (const module of snapshot.modules) {
     for (const point of module.points) {
-      const one = at.get(point.at) ?? { at: point.at, cpu: 0, rss: 0 }
-      one.cpu += point.cpu
+      const one = at.get(point.at) ?? { at: point.at, rss: 0 }
       one.rss += point.rss
       at.set(point.at, one)
     }

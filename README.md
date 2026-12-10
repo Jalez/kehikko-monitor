@@ -17,8 +17,8 @@ again and again, so redundant polling stands out.
 - **Connections nobody reported.** What Kehikot sees open on its own processes
   and each module's, marked "no reason given".
 - **Health.** Choose View › Health: how much CPU and memory each module and
-  Kehikot use (sampled every 5 seconds). Two tiles (CPU, Memory) at a glance, one column
-  or two side by side as the container widens, and under them Network: this
+  Kehikot use (sampled every 5 seconds, only while Health is open): in the table of modules, and
+  in the worst-module line. At a glance, Memory, and under it Network: this
   computer's download and upload speed in one chart, kept current as Monitor pushes it, a
   sparkline in a small container, the busiest programs under it with room (macOS).
   Its head says whether the internet connection is good — Good, Fair, Poor or
@@ -33,7 +33,7 @@ again and again, so redundant polling stands out.
   the calls. What worktrees take on the disk is the Worktrees module's.
 - **Header and footer.** The header sets Monitor up: View, Range, Chart, Paused
   and Caller. The footer says what is going on: live or paused, the rate,
-  repeats, a limit, the worst module, total CPU and memory, the connection ("Connection good · 24 ms"), the network speed, and Clear.
+  repeats, a limit, the worst module, total memory, the connection ("Connection good · 24 ms"), the network speed, and Clear.
 - **Agents ask, you watch.** The `traffic` tool answers "what is polling too
   much" from the same record, and `health` answers "what is slow or heavy right
   now" and, in its `network` view, whether the connection is good; both read only.

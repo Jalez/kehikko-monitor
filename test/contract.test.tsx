@@ -129,7 +129,7 @@ const pointsIn = (testId: string): number => {
 }
 
 describe.each([['/app'], ['/app/'], ['/app/?kehikot=1']])('the real server into the real page, framed at %s', (entry) => {
-  test('CPU, Memory and Network charts receive points from the first event, and from each one after', async () => {
+  test('Memory and Network charts receive points from the first event, and from each one after', async () => {
     let health = snapshotOf(NOW)
     let network = net(NOW, 20)
     const server = serve({ health: async () => health, network: async () => network })
@@ -137,14 +137,13 @@ describe.each([['/app'], ['/app/'], ['/app/?kehikot=1']])('the real server into 
     globalThis.EventSource = Source
     render(<Page />)
     try {
-      await waitFor(() => expect(screen.getByTestId('tile-cpu-value').textContent).toBe('134%'), { timeout: 2000 })
-      expect(pointsIn('tile-cpu')).toBe(1)
+      await waitFor(() => expect(screen.getByTestId('tile-memory-value').textContent).toBe('960 MB'), { timeout: 2000 })
       expect(pointsIn('tile-memory')).toBe(1)
       await waitFor(() => expect(screen.getByTestId('tile-network-plot').firstElementChild?.getAttribute('tabindex')).toBe('0'), { timeout: 2000 })
       /* A new sample arrives as a delta: the charts follow it, and the number moves. */
       health = grow(health, 1)
-      await waitFor(() => expect(screen.getByTestId('tile-cpu-value').textContent).not.toBe('134%'), { timeout: 2000 })
-      expect(pointsIn('tile-cpu')).toBe(1)
+      await waitFor(() => expect(screen.getByTestId('tile-memory-value').textContent).not.toBe('960 MB'), { timeout: 2000 })
+      expect(pointsIn('tile-memory')).toBe(1)
     } finally {
       server.stop(true)
     }

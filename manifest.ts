@@ -35,7 +35,7 @@ export const DECLARED: Manifest = manifestSchema.parse({
   icon: 'lucide:activity',
   /* Monitor keeps nothing under `.kehikot/`: the record of traffic is Kehikot's, in its memory. */
   dataVersion: 1,
-  summary: 'The calls Kehikot and its modules make and receive on this computer, live: who, what, where and why, which ones repeat — and CPU, memory, network speed and whether the internet connection is good.',
+  summary: 'The calls Kehikot and its modules make and receive on this computer, live: who, what, where and why, what repeats — and which module uses CPU and memory, network speed and the connection quality.',
   tags: ['code', 'agents'],
   guidance:
     'This canvas has Monitor on it: a live record of the calls Kehikot and its modules make and receive on this computer, each with its reason when the caller gave one. '
@@ -50,7 +50,7 @@ export const DECLARED: Manifest = manifestSchema.parse({
   mcp: {
     url: '/mcp',
     transport: 'http',
-    about: 'What Kehikot and its modules call on this computer, who and why, what repeats; and what is slow or heavy now: CPU, memory, the network and whether the internet connection is good. Read-only.',
+    about: 'What Kehikot and its modules call on this computer, who and why, what repeats; and what is heavy now: which module uses CPU and memory, the network and whether the connection is good. Read-only.',
   },
   extensions: { emits: [], consumes: [] },
   /* Traffic is this computer's, not an epic's: the same picture whichever parts are picked. */

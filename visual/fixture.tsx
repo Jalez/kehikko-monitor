@@ -5,6 +5,9 @@ import './fixture.css'
 import { CHECKOUTS_SAID } from '../src/checkouts/model.ts'
 import type { IdleNow } from '../src/health/sessions.ts'
 import { CheckoutsView, type Read } from '../src/view/checkouts.tsx'
+import { judged } from '../src/health/model.ts'
+import { HealthView } from '../src/view/health.tsx'
+import { snapshotOf } from '../test/health-fixtures.ts'
 
 /*
  * The page `shoot.mjs` photographs: Monitor's own Checkouts view, inside the same box `Screen` draws it in,
@@ -12,6 +15,7 @@ import { CheckoutsView, type Read } from '../src/view/checkouts.tsx'
  * process of this computer. Query:
  *   ?case=flags   two idle conversations that keep using the CPU (one started by a Kehikot module), no keeper, two conversations.
  *   ?case=none    nothing idle and busy, a keeper's sizes.
+ *   ?case=health  the Health view: Memory and Network, and the modules table with each one's CPU; no CPU chart.
  *   ?theme=dark   the `dark` class on <html>, set before the first draw, as `useHost` sets it from the host.
  */
 
@@ -56,7 +60,18 @@ const read: Read =
 
 const idle: IdleNow = params.get('case') === 'none' ? { sessions: [], burningSince: null } : flags
 
+const health = params.get('case') === 'health'
+const snapshot = snapshotOf(NOW)
+
 function Page() {
+  if (health)
+    return (
+      <div data-kehikot-page className="flex min-h-screen min-w-0 flex-col text-sm">
+        <main data-kehikot-scroll className="flex min-h-0 flex-1 flex-col gap-4 p-3" data-health-shot>
+          <HealthView snapshot={snapshot} judged={judged(snapshot, NOW)} problem={null} now={NOW} box={{ width: innerWidth - 24, height: 720 }} />
+        </main>
+      </div>
+    )
   return (
     /* `Screen`'s box, but as tall as its content (not `h-screen`), so a full-page picture holds all of it. */
     <div data-kehikot-page className="flex min-h-screen min-w-0 flex-col text-sm">

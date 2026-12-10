@@ -244,7 +244,7 @@ describe('the Network tile', () => {
     const net = netOf(NOW, { top: [{ pid: 1, name: 'zen', down: 1_200_000, up: 4000, owner: { kind: 'agent', name: 'claude' } }] })
     render(<HealthView snapshot={snapshot} judged={judged(snapshot, NOW)} problem={null} now={NOW} net={net} box={{ width: 700, height: 800 }} />)
     expect(screen.getByRole('region', { name: 'Network' })).toBeTruthy()
-    expect(screen.getByTestId('tiles').children).toHaveLength(3)
+    expect(screen.getByTestId('tiles').children).toHaveLength(2)
     expect(screen.getByTestId('tile-network-value').textContent).toBe('Measuring')
     expect(screen.getByTestId('tile-network-rates').textContent).toBe('↓ 2.4 MB/s · ↑ 120 kB/s · en0 · every 2 s')
     expect([...screen.getByTestId('tile-network-rates').querySelectorAll('[data-series]')].map((one) => one.getAttribute('data-series'))).toEqual(['down', 'up'])

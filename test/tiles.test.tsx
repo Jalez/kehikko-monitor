@@ -11,13 +11,11 @@ import {
   TIP_LINE_MAX,
   clip,
   clock,
-  columnHeight,
-  cpuTip,
   indexAt,
   memoryTip,
+  networkLayout,
   niceTop,
   stepped,
-  tileLayout,
   tipAlign,
   tipLines,
   tipSide,
@@ -29,7 +27,8 @@ import { snapshotOf } from './health-fixtures.ts'
  * The glance tiles in a narrow container (Monitor 0.7.0, tidied in 0.8.1): no cards, a hairline
  * between tiles, title, words and number on one row in one column with the plot edge to edge under
  * it, sparklines under 260 px and axes from there, a solid tooltip of three short lines outside the
- * plot — by pointer, finger or keyboard. Two tiles, CPU and memory: the disk moved to Worktrees (0.14.0).
+ * plot — by pointer, finger or keyboard. Two tiles, Memory and Network, each the whole row: the disk moved to
+ * Worktrees (0.14.0), and the CPU chart to the module that runs heavy work, as the whole computer's (0.15.13).
  */
 
 afterEach(cleanup)
@@ -37,23 +36,13 @@ afterEach(cleanup)
 const NOW = 2_000_000_000
 
 describe('the layout at each width', () => {
-  test('200 and 240 px: one compact column of sparklines; 280 and 320: axes and a taller plot; two and three columns are sparklines again', () => {
-    expect(tileLayout(200)).toEqual({ columns: 1, tile: 200, axes: false, plot: SPARK_HEIGHT, compact: true })
-    expect(tileLayout(240)).toMatchObject({ columns: 1, axes: false, plot: SPARK_HEIGHT, compact: true })
-    expect(tileLayout(280)).toEqual({ columns: 1, tile: 280, axes: true, plot: AXES_HEIGHT, compact: true })
-    expect(tileLayout(320)).toMatchObject({ columns: 1, axes: true, plot: AXES_HEIGHT })
-    /* Two columns from 360 px: CPU and Memory side by side, and never three. */
-    expect(tileLayout(400)).toMatchObject({ columns: 2, tile: 199, axes: false, compact: false })
-    expect(tileLayout(620)).toMatchObject({ columns: 2, tile: 309, axes: true })
-    expect(tileLayout(1000)).toMatchObject({ columns: 2, axes: true })
-    expect(tileLayout(null)).toMatchObject({ tile: null, axes: false, plot: SPARK_HEIGHT })
-  })
-
-  test('one column at 200–320 px stands no taller than it needs: 157 px at 240', () => {
-    /* Two rows of 6 + 20 + 2 + 44 + 6 and one hairline. */
-    expect(columnHeight(tileLayout(240))).toBe(157)
-    expect(columnHeight(tileLayout(200))).toBe(157)
-    expect(columnHeight(tileLayout(280))).toBe(2 * (6 + 20 + 2 + 72 + 6) + 1)
+  test('every tile is the whole row: compact under 360 px, a sparkline under 260 px and axes from there', () => {
+    expect(networkLayout(200, false)).toEqual({ columns: 1, tile: 200, axes: false, plot: SPARK_HEIGHT, compact: true, top: false })
+    expect(networkLayout(240, false)).toMatchObject({ axes: false, plot: SPARK_HEIGHT, compact: true })
+    expect(networkLayout(280, false)).toMatchObject({ tile: 280, axes: true, plot: AXES_HEIGHT, compact: true })
+    expect(networkLayout(400, false)).toMatchObject({ tile: 400, axes: true, compact: false, top: false })
+    expect(networkLayout(400)).toMatchObject({ top: true })
+    expect(networkLayout(null)).toMatchObject({ tile: null, axes: false, plot: SPARK_HEIGHT })
   })
 
   test('a pointer picks the nearest point of a line and the bar it is over, and stays inside the plot', () => {
@@ -88,16 +77,13 @@ describe('the layout at each width', () => {
 })
 
 describe('what each tooltip says', () => {
-  test('CPU and memory against the computer’s, with the time of the point', () => {
-    expect(cpuTip({ at: NOW, cpu: 1.34 }, 10)).toEqual({ value: '134% CPU', detail: '1.3 of 10 cores', note: clock(NOW) })
+  test('memory against the computer’s, with the time of the point', () => {
     expect(memoryTip({ at: NOW, rss: 960e6 }, 16e9)).toEqual({ value: '960 MB', detail: '6% of 16 GB', note: clock(NOW) })
     expect(memoryTip({ at: NOW, rss: 960e6 }, 0).detail).toBe('')
   })
 
   test('every tooltip is three short lines at most, however large the figures and long the names', () => {
     const tips: Tip[] = [
-      cpuTip({ at: NOW, cpu: 12.345 }, 128),
-      cpuTip({ at: NOW, cpu: 0 }, 8),
       memoryTip({ at: NOW, rss: 123.4e9 }, 1024e9),
       memoryTip({ at: NOW, rss: 1 }, 0),
     ]
@@ -128,7 +114,7 @@ describe('the tiles drawn at each width', () => {
       draw(width)
       expect(screen.getByTestId('tiles').getAttribute('data-axes')).toBe(String(axes))
       expect(screen.getByTestId('tiles').getAttribute('data-compact')).toBe('true')
-      for (const id of ['tile-cpu', 'tile-memory']) {
+      for (const id of ['tile-memory']) {
         const tile = screen.getByTestId(id)
         const [head, plot, more] = [...tile.children] as HTMLElement[]
         expect(head?.getAttribute('data-testid')).toBe(`${id}-head`)
@@ -142,6 +128,7 @@ describe('the tiles drawn at each width', () => {
         expect(more).toBeUndefined()
       }
       expect(screen.queryByTestId('tile-disk')).toBeNull()
+      expect(screen.queryByTestId('tile-cpu')).toBeNull()
     })
   }
 
@@ -157,17 +144,16 @@ describe('the tiles drawn at each width', () => {
     }
   })
 
-  test('two columns: the words go under the title, CPU and Memory side by side, Network the row under them, no disk', () => {
+  test('wide: the words go under the title; Memory, then Network, each the whole row; no CPU chart, no disk', () => {
     draw(400)
     expect(screen.getByTestId('tiles').getAttribute('data-compact')).toBe('false')
-    const [head, sub, plot] = [...screen.getByTestId('tile-cpu').children] as HTMLElement[]
-    expect(head?.getAttribute('data-testid')).toBe('tile-cpu-head')
+    const [head, sub, plot] = [...screen.getByTestId('tile-memory').children] as HTMLElement[]
+    expect(head?.getAttribute('data-testid')).toBe('tile-memory-head')
     expect(sub?.className).toContain('truncate')
-    expect(plot?.getAttribute('data-testid')).toBe('tile-cpu-plot')
-    expect(screen.getByTestId('tiles').className).toContain('@min-[360px]:grid-cols-2')
-    expect(screen.getByTestId('tiles').className).not.toContain('grid-cols-3')
-    expect(screen.getByTestId('tiles').children).toHaveLength(3)
-    expect(screen.getByTestId('tile-network').className).toContain('@min-[360px]:col-span-2')
+    expect(plot?.getAttribute('data-testid')).toBe('tile-memory-plot')
+    expect(screen.getByTestId('tiles').className).not.toContain('grid-cols-2')
+    expect([...screen.getByTestId('tiles').children].map((one) => one.getAttribute('data-testid'))).toEqual(['tile-memory', 'tile-network'])
+    expect(screen.queryByRole('region', { name: 'CPU' })).toBeNull()
   })
 })
 
@@ -175,17 +161,17 @@ describe('the tooltip by keyboard', () => {
   const plotOf = (id: string) => within(screen.getByTestId(`${id}-plot`)).getAllByRole('img')[0] as HTMLElement
   const tip = (id: string) => screen.getByTestId(`${id}-tip`)
 
-  test('Tab to CPU shows the latest point; ← moves back; Escape and leaving close it', () => {
+  test('Tab to Memory shows the latest point; ← moves back; Escape and leaving close it', () => {
     const snapshot = snapshotOf(NOW)
     render(<HealthView snapshot={snapshot} judged={judged(snapshot, NOW)} problem={null} now={NOW} box={{ width: 240, height: 600 }} />)
-    const cpu = plotOf('tile-cpu')
-    expect(cpu.tabIndex).toBe(0)
-    expect(tip('tile-cpu').textContent).toBe('')
+    const memory = plotOf('tile-memory')
+    expect(memory.tabIndex).toBe(0)
+    expect(tip('tile-memory').textContent).toBe('')
     fireEvent.keyDown(document.body, { key: 'Tab' })
-    fireEvent.focus(cpu)
-    expect(tip('tile-cpu').textContent).toBe(`134% CPU1.3 of 10 cores${clock(NOW)}`)
+    fireEvent.focus(memory)
+    expect(tip('tile-memory').textContent).toBe(`960 MB6% of 16 GB${clock(NOW)}`)
     /* Solid, 12 px, a strong border and a shadow, wrapped within a width, outside the plot. */
-    const shown = tip('tile-cpu')
+    const shown = tip('tile-memory')
     for (const one of ['bg-popover', 'text-xs', 'border-foreground/25', 'shadow-lg', 'break-words', 'max-w-[min(15rem,calc(100%-8px))]']) expect(shown.className).toContain(one)
     /* Never see-through: no opacity, no popover colour with an alpha. */
     expect(shown.className).not.toMatch(/opacity|bg-popover\//)
@@ -193,16 +179,16 @@ describe('the tooltip by keyboard', () => {
     expect(shown.style.top).toBe('calc(100% + 4px)')
     expect((shown.firstElementChild as HTMLElement).className).toContain('font-semibold')
     expect(shown.children).toHaveLength(3)
-    expect(cpu.getAttribute('aria-describedby')).toBe(tip('tile-cpu').id)
-    expect(tip('tile-cpu').getAttribute('aria-live')).toBe('polite')
-    fireEvent.keyDown(cpu, { key: 'ArrowLeft' })
-    expect(tip('tile-cpu').textContent).toContain(clock(NOW - 5000))
-    fireEvent.keyDown(cpu, { key: 'Escape' })
-    expect(tip('tile-cpu').textContent).toBe('')
-    fireEvent.keyDown(cpu, { key: 'End' })
-    expect(tip('tile-cpu').textContent).toContain(clock(NOW))
-    fireEvent.blur(cpu)
-    expect(tip('tile-cpu').textContent).toBe('')
+    expect(memory.getAttribute('aria-describedby')).toBe(tip('tile-memory').id)
+    expect(tip('tile-memory').getAttribute('aria-live')).toBe('polite')
+    fireEvent.keyDown(memory, { key: 'ArrowLeft' })
+    expect(tip('tile-memory').textContent).toContain(clock(NOW - 5000))
+    fireEvent.keyDown(memory, { key: 'Escape' })
+    expect(tip('tile-memory').textContent).toBe('')
+    fireEvent.keyDown(memory, { key: 'End' })
+    expect(tip('tile-memory').textContent).toContain(clock(NOW))
+    fireEvent.blur(memory)
+    expect(tip('tile-memory').textContent).toBe('')
   })
 
   test('memory says its numbers', () => {

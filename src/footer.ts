@@ -1,7 +1,7 @@
 import { LIMITS, footerItemsSchema, type FooterItem } from 'kehikot-module-protocol'
 
 import { outsideSaid, outsideWhat } from './health/heavy.ts'
-import { percent, sizeSaid, totals, type Judged, type Snapshot } from './health/model.ts'
+import { sizeSaid, totals, type Judged, type Snapshot } from './health/model.ts'
 import { rateSaid, ratesSaid, type NetSnapshot } from './health/network.ts'
 import { connectionSaid, type QualityLevel } from './health/quality.ts'
 import type { BudgetLine } from './traffic/budgets.ts'
@@ -19,8 +19,8 @@ import type { CallerSummary } from './traffic/model.ts'
  * - the first limit Kehikot spends for you, as a meter, and a limit that paused calls;
  * - calls missed, and a problem reading the traffic;
  * - the health of Kehikot and its modules, when Monitor has sampled it: the worst module (or the
- *   busiest, when none is worth a word), CPU of every running module as a meter of the computer's
- *   cores, and their memory;
+ *   busiest, when none is worth a word), and their memory. No CPU total: the one CPU reading is the
+ *   whole computer's, in the module that decides when heavy work runs;
  * - the connection's quality, "Connection good · 24 ms", once the first probes are back (the word is
  *   always said, so the level's colour is never alone);
  * - this computer's network throughput, "↓ 2.4 MB/s · ↑ 120 kB/s", once two readings are held, the first
@@ -44,7 +44,7 @@ export interface FooterState {
 const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most - 1)}…` : text)
 const count = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : String(n))
 
-/** The health readouts: the worst module, CPU and memory. Empty before the first sample. */
+/** The health readouts: the worst module and memory. Empty before the first sample. */
 export function healthItems(health: FooterState['health']): unknown[] {
   if (!health || !health.snapshot.at) return []
   const { snapshot, judged } = health
@@ -61,17 +61,6 @@ export function healthItems(health: FooterState['health']): unknown[] {
     })
   }
   const sum = totals(snapshot)
-  const share = Math.min(1, sum.cpu / Math.max(1, snapshot.cores))
-  items.push({
-    kind: 'meter',
-    id: 'cpu',
-    label: 'CPU',
-    value: share,
-    text: cut(`${percent(sum.cpu)} · ${snapshot.cores} cores`, LIMITS.FOOTER_METER_TEXT),
-    level: share >= 0.8 ? 'critical' : share >= 0.5 ? 'warn' : 'normal',
-    align: 'center',
-    tooltip: cut(`Kehikot and its ${sum.running} running programs use ${percent(sum.cpu)} of one core, ${percent(share)} of this computer's ${snapshot.cores} cores.`, LIMITS.FOOTER_TOOLTIP),
-  })
   items.push({
     kind: 'text',
     id: 'memory',

@@ -5,9 +5,9 @@ import { rateSaid } from '../health/network.ts'
  * How the Health view's glance tiles are laid out at a width, and what each chart's tooltip says. Pure: the page draws it, the tests read it.
  *
  * The tiles carry no card of their own: no border, no background, no gap, only a hairline between
- * them and a tight padding. In one column a tile is a compact row — its title, a line in words and
- * its number on one line, the plot directly under it, edge to edge. Side by side, the words go on a
- * line of their own under the title. A narrow tile (under `AXES_FROM`) draws a sparkline, with no
+ * them and a tight padding. Each is the whole row wide. Under 360 px a tile is a compact row — its
+ * title, a line in words and its number on one line, the plot directly under it, edge to edge; wider,
+ * the words go on a line of their own under the title. A narrow tile (under `AXES_FROM`) draws a sparkline, with no
  * axes and no grid; a wider one adds a y-axis with two ticks, the first and last time, and gridlines.
  */
 
@@ -16,8 +16,6 @@ export const AXES_FROM = 260
 /** The plot's own height: a sparkline, and a chart with axes. Both are a comfortable touch target. */
 export const SPARK_HEIGHT = 44
 export const AXES_HEIGHT = 72
-/** The hairline between tiles, in px: the grid's gap, showing the border colour behind the tiles. */
-export const DIVIDER = 1
 /** A tile's padding, in px: across, and above and below. A line plot runs through the padding across. */
 export const PAD_X = 8
 export const PAD_Y = 6
@@ -27,9 +25,9 @@ export const SUB_HEIGHT = 16
 export const ROW_GAP = 2
 
 export interface TileLayout {
-  /** Tiles side by side: one under 360 px, then two (the grid's container queries). */
+  /** One column under 360 px, then the room for two (what makes a tile compact). */
   columns: number
-  /** One tile's width, null until the box is measured. */
+  /** The tile's width, null until the box is measured. */
   tile: number | null
   axes: boolean
   /** The plot's height in px. */
@@ -42,18 +40,9 @@ export function columnsOf(width: number): number {
   return width < 360 ? 1 : 2
 }
 
-export function tileLayout(width: number | null): TileLayout {
-  if (width === null || width <= 0) return { columns: 1, tile: null, axes: false, plot: SPARK_HEIGHT, compact: true }
-  const columns = columnsOf(width)
-  const tile = Math.floor((width - DIVIDER * (columns - 1)) / columns)
-  const axes = tile >= AXES_FROM
-  return { columns, tile, axes, plot: axes ? AXES_HEIGHT : SPARK_HEIGHT, compact: columns === 1 }
-}
-
 /**
- * The Network tile's layout: one chart at every size, the whole row wide (it spans both columns), so a
- * sparkline under `AXES_FROM` and axes from there, as the others. Compact (title, rates and the verdict on
- * one row) in one column. Each host's round trip, the speed test and the busiest processes go under the
+ * A tile's layout: one chart at every size, the whole row wide, so a sparkline under `AXES_FROM` and axes
+ * from there. Compact (title, words and number on one row) under 360 px. For the Network tile, each host's round trip, the speed test and the busiest processes go under the
  * chart only when there is room (`top`).
  */
 export function networkLayout(width: number | null, roomy = true): TileLayout & { top: boolean } {
@@ -61,12 +50,6 @@ export function networkLayout(width: number | null, roomy = true): TileLayout & 
   const columns = columnsOf(width)
   const axes = width >= AXES_FROM
   return { columns, tile: width, axes, plot: axes ? AXES_HEIGHT : SPARK_HEIGHT, compact: columns === 1, top: roomy && columns > 1 }
-}
-
-/** How tall the two tiles stand in one column, in px: two plots and the hairline between. */
-export function columnHeight(layout: TileLayout): number {
-  const chrome = 2 * PAD_Y + HEAD_HEIGHT + ROW_GAP + (layout.compact ? 0 : SUB_HEIGHT + ROW_GAP)
-  return 2 * (chrome + layout.plot) + DIVIDER
 }
 
 /* ---- pointing at a chart ---- */
@@ -132,10 +115,6 @@ export const tipLines = (tip: Tip): string[] => [tip.value, tip.detail, tip.note
 export const clip = (text: string, most = TIP_LINE_MAX): string => (text.length <= most ? text : `${text.slice(0, most - 1).trimEnd()}…`)
 
 export const clock = (t: number): string => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
-
-export function cpuTip(point: { at: number; cpu: number }, of: number): Tip {
-  return { value: `${percent(point.cpu)} CPU`, detail: `${Math.round(point.cpu * 10) / 10} of ${of} cores`, note: clock(point.at) }
-}
 
 export function memoryTip(point: { at: number; rss: number }, of: number): Tip {
   return { value: sizeSaid(point.rss), detail: of ? `${percent(point.rss / of)} of ${sizeSaid(of)}` : '', note: clock(point.at) }
