@@ -33,7 +33,8 @@ const isCaller = (value: unknown) => value === null || typeof value === 'string'
 
 /**
  * The page. It owns its state — the range, the pause, the caller shown, what was cleared — and
- * reads the host's record of traffic every second while it is on screen and not paused.
+ * reads the host's record of traffic every second while it is on screen, not paused and something is new
+ * (every three while nothing is: `nextWait` in `wire/use-traffic.ts`).
  *
  * What the header's switches chose — the view, the range, the chart, the caller — is kept with the
  * host for this container (`useKept`), so each Monitor on each kehikko opens as it was left, after a
@@ -216,7 +217,7 @@ export function Screen({
         ) : (
           <>
             {footed ? null : <p className="text-muted-foreground flex flex-wrap gap-x-2 text-xs" role="status" aria-live="polite">
-              <span>{state.paused ? 'Paused: the picture stands still. Turn Paused off to go on.' : 'Live: read every second, on this computer only.'}</span>
+              <span>{state.paused ? 'Paused: the picture stands still. Turn Paused off to go on.' : 'Live: read every second while anything happens, on this computer only.'}</span>
               {traffic.gap ? <span>Some calls were made faster than Monitor read them and are not shown.</span> : null}
               {traffic.problem ? <span>{traffic.problem}</span> : null}
             </p>}

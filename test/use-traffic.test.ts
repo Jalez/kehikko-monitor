@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { problemOf, readOnce } from '../src/wire/use-traffic.ts'
+import { EVERY_MS, nextWait, problemOf, QUIET_EVERY_MS, readOnce } from '../src/wire/use-traffic.ts'
 import { call } from './fixtures.ts'
 
 const answer = (calls: ReturnType<typeof call>[], started = 1, newest = calls.at(-1)?.seq ?? 0) => ({ calls, newest, oldest: calls[0]?.seq ?? 1, kept: 5000, started, budgets: [], processes: null })
@@ -38,5 +38,33 @@ describe('reading the record', () => {
     await expect(readOnce(async () => ({ nope: true }), { since: 0, started: null }, [], 0)).rejects.toThrow('cannot read')
     expect(problemOf(new Error('This host speaks 25 methods and that is not one of them.'))).toContain('Update Kehikot')
     expect(problemOf(new Error('does not ask for traffic:read'))).toContain('Update Monitor')
+  })
+})
+
+describe('the pace of reading', () => {
+  test('a read with nothing new widens the wait to the host’s sampling pace; anything new puts it back', () => {
+    let wait = EVERY_MS
+    const waits: number[] = []
+    for (let n = 0; n < 4; n++) waits.push((wait = nextWait(0, wait)))
+    expect(waits).toEqual([2000, QUIET_EVERY_MS, QUIET_EVERY_MS, QUIET_EVERY_MS])
+    expect(nextWait(3, wait)).toBe(EVERY_MS)
+  })
+
+  test('a quiet minute is about 20 reads, not 60', () => {
+    let wait = EVERY_MS
+    let at = 0
+    let reads = 0
+    while (at < 60_000) {
+      reads += 1
+      wait = nextWait(0, wait)
+      at += wait
+    }
+    expect(reads).toBeLessThanOrEqual(21)
+  })
+
+  test('a read says how many rows were new', async () => {
+    const first = call({ at: 1000 })
+    expect((await readOnce(async () => answer([first]), { since: 0, started: null }, [], 3000)).fresh).toBe(1)
+    expect((await readOnce(async () => answer([first]), { since: first.seq, started: null }, [first], 3000)).fresh).toBe(0)
   })
 })
