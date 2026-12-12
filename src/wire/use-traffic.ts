@@ -5,12 +5,25 @@ import { trafficReadResult, type TrafficBudget, type TrafficCall, type TrafficLi
 import { HELD, held } from '../traffic/model.ts'
 
 /**
- * The host's record of traffic, read every `EVERY_MS` while the page is open and not paused: the
- * rows after the last one held (`since`), so each read carries only what is new. `sample: true`
- * keeps the host looking at its processes' connections while this page is open, and only then.
+ * The host's record of traffic, read every `EVERY_MS` while something is happening and the page is on
+ * screen and not paused: the rows after the last one held (`since`), so each read carries only what is
+ * new. A read that brings nothing new widens the next wait, up to `QUIET_EVERY_MS`, and one that brings
+ * anything puts it back to `EVERY_MS` (`nextWait`). `sample: true` keeps the host looking at its
+ * processes' connections while this page is open, and only then.
+ *
+ * Why widen: at rest nothing is new, and a read a second was 60 calls a minute through the page and the
+ * host for a picture that did not move (Kehikot's performance benchmark, `dev/perf` in the host). The
+ * host samples connections every 3 s anyway, so a quiet page loses nothing by asking at that pace.
  */
 
 export const EVERY_MS = 1000
+/** The longest wait between two reads while nothing is new: the host's own connection sampling pace. */
+export const QUIET_EVERY_MS = 3000
+
+/** The wait before the next read: back to `EVERY_MS` after a read with new rows, otherwise twice the last, at most `QUIET_EVERY_MS`. Pure. */
+export function nextWait(fresh: number, last: number): number {
+  return fresh > 0 ? EVERY_MS : Math.min(QUIET_EVERY_MS, Math.max(EVERY_MS, last * 2))
+}
 
 export type Ask = (method: string, params?: Record<string, unknown>) => Promise<unknown>
 
@@ -34,7 +47,7 @@ export async function readOnce(
   cursor: { since: number; started: number | null },
   before: readonly TrafficCall[],
   now: number,
-): Promise<{ traffic: Omit<Traffic, 'at'>; cursor: { since: number; started: number | null } }> {
+): Promise<{ traffic: Omit<Traffic, 'at'>; cursor: { since: number; started: number | null }; fresh: number }> {
   const raw = await ask('traffic.read', { since: cursor.since, limit: HELD, sample: true })
   const read = trafficReadResult.safeParse(raw)
   if (!read.success) throw new Error('Kehikot answered with something Monitor cannot read. It may be a different version.')
@@ -44,6 +57,7 @@ export async function readOnce(
   return {
     traffic: { calls: held(before, fresh, now), budgets: read.data.budgets, limits: read.data.limits ?? null, processes: read.data.processes, problem: null, gap: read.data.gap },
     cursor: { since: read.data.newest, started: read.data.started },
+    fresh: fresh.length,
   }
 }
 
@@ -69,17 +83,21 @@ export function useTraffic(ask: Ask | null, paused: boolean, clearedAt: number, 
     if (!ask || paused) return
     let live = true
     let timer: ReturnType<typeof setTimeout> | null = null
+    let wait = EVERY_MS
     const tick = async () => {
+      let fresh = 0
       try {
         const read = await readOnce(ask, cursor.current, calls.current, now())
         if (!live) return
         cursor.current = read.cursor
+        fresh = read.fresh
         calls.current = read.traffic.calls.filter((call) => call.at >= clearedAt)
         setTraffic({ ...read.traffic, calls: calls.current, at: now() })
       } catch (error) {
         if (live) setTraffic((was) => ({ ...was, problem: problemOf(error) }))
       }
-      if (live) timer = setTimeout(tick, EVERY_MS)
+      wait = nextWait(fresh, wait)
+      if (live) timer = setTimeout(tick, wait)
     }
     void tick()
     return () => {
