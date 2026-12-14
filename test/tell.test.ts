@@ -57,6 +57,8 @@ function sampler(world: World) {
       return ''
     },
     ask: async (method, params) => {
+      /* What a sample asks of an older host: no Workers, and nothing this test counts. */
+      if (method === 'traffic.read') return { ok: false }
       asked.push(method)
       if (method === 'services.find') return world.providers ? { ok: true, data: { providers: world.providers } } : { ok: false }
       notices.push(params)

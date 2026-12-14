@@ -14,6 +14,7 @@ import {
   crashesIn,
   crashesSaid,
   goneSaid,
+  MODULE_HOST,
   detailOf,
   healthSaid,
   judge,
@@ -262,6 +263,45 @@ describe('the sampler', () => {
       expect(ran.some((one) => one === 'df' || one.startsWith('nice'))).toBe(false)
       /* lsof is not asked again before LISTEN_MS while every server is still there. */
       expect(ran.filter((one) => one === 'lsof')).toHaveLength(1)
+    } finally {
+      sampler.stop()
+    }
+  })
+
+  test('a module run as a Worker is told by the host’s numbers, not ps; the module host is a row of its own, out of Kehikot’s', async () => {
+    /* Diff runs as a Worker in the module host, pid 501, which Kehikot (500) started. */
+    let cpuMs = 1_000
+    let uptimeS = 60
+    const asked: string[] = []
+    const sampler = new Sampler({
+      ...deps,
+      ask: async (method) => {
+        asked.push(method)
+        return method === 'traffic.read' ? { ok: true, data: { workers: [{ id: 'kehikot.diff', pid: 501, heapBytes: 30e6, cpuMs, elu: 0.1, eluFrom: 'cpu', uptimeS, at: clock }] } } : { ok: false }
+      },
+    })
+    try {
+      await sampler.snapshot()
+      clock += EVERY_MS
+      cpuMs += 2_500
+      uptimeS += 5
+      const snap = await sampler.snapshot()
+      const diff = snap.modules.find((m) => m.id === 'kehikot.diff')!
+      /* 2.5 s of its own thread in 5 s, and its heap: never the shared process's 100 MB. */
+      expect(diff).toMatchObject({ running: true, procs: 0, shared: { pid: 501, elu: 0.1 } })
+      expect(diff.now!.cpu).toBeCloseTo(0.5)
+      expect(diff.now!.rss).toBe(30e6)
+      expect(snap.modules.find((m) => m.id === MODULE_HOST)).toMatchObject({ running: true, procs: 1, now: { rss: 102400 * 1024 } })
+      const host = snap.modules.find((m) => m.id === 'kehikko')!
+      expect([host.procs, host.now!.rss]).toEqual([1, 204800 * 1024])
+      expect(healthSaid(snap, clock, 'processes')).toContain('(kehikot.diff): 50% CPU, 30 MB heap, a Worker in the module host (pid 501, shared)')
+      expect(asked.filter((one) => one === 'traffic.read')).toHaveLength(2)
+
+      /* Started again in between: its CPU since the last look is not known, and no point is made of it. */
+      clock += EVERY_MS
+      uptimeS = 2
+      const again = await sampler.snapshot()
+      expect(again.modules.find((m) => m.id === 'kehikot.diff')!.points).toHaveLength(1)
     } finally {
       sampler.stop()
     }

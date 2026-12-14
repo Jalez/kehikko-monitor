@@ -10,7 +10,7 @@ import { ID } from '../manifest.ts'
 import { heavyOutside, parseProcLines, sessionFrom, type Outside } from '../src/health/heavy.ts'
 import { Held, wanted } from '../src/health/held.ts'
 import { Told } from '../src/health/tell.ts'
-import { crashesIn, parseListeners, RING, treeOf, type ModuleHealth, type Point, type Snapshot } from '../src/health/model.ts'
+import { crashesIn, MODULE_HOST, parseListeners, RING, treeOf, workerPoint, type ModuleHealth, type Point, type Snapshot, type WorkerRun } from '../src/health/model.ts'
 import { IdleWatch, parseNamedPs, PS_COLUMNS, type IdleNow, type NamedProc } from '../src/health/sessions.ts'
 import { parseCwds } from '../src/checkouts/model.ts'
 
@@ -79,12 +79,19 @@ export interface Deps {
   /** The registry's and the logs' files, read asynchronously (`FILES` when absent). */
   files?: Files
   /** A question to the host from this server (`askHost`): who provides a service, and a notice to one session. */
-  ask?: (method: 'services.find' | 'messages.notifySession', params: Record<string, unknown>) => Promise<{ ok: boolean; data?: unknown }>
+  ask?: (method: 'services.find' | 'messages.notifySession' | 'traffic.read', params: Record<string, unknown>) => Promise<{ ok: boolean; data?: unknown }>
 }
 
 /* Deps without `ask` (a test's) never reach a host. */
 const asksNothing: NonNullable<Deps['ask']> = async () => ({ ok: false })
 const askTheHost: NonNullable<Deps['ask']> = (method, params) => askHost(method, params as never, { module: ID }) as Promise<{ ok: boolean; data?: unknown }>
+
+/** The modules the host runs as Workers in its shared module host (protocol 2.180.0), by id; empty from an older host or one that runs none. */
+export async function workersOf(ask: NonNullable<Deps['ask']>): Promise<Map<string, WorkerRun>> {
+  const asked = await ask('traffic.read', { limit: 1 }).catch(() => ({ ok: false as const }))
+  const workers = asked.ok ? ((asked as { data?: { workers?: (WorkerRun & { id: string })[] } }).data?.workers ?? []) : []
+  return new Map(workers.map((one) => [one.id, one]))
+}
 
 const run: Deps['run'] = (file, args, timeoutMs) =>
   new Promise((resolve, reject) =>
@@ -222,6 +229,8 @@ export class Sampler {
   private rings = new Map<string, Point[]>()
   private trees = new Map<string, number>()
   private selfPoint: Point | null = null
+  /** The modules running as Workers in the module host at the last sample, by id (`workersOf`). */
+  private shared = new Map<string, WorkerRun>()
   /** Which pids belong to which module at the last sample: for the network's busiest processes. */
   private ownersMap = new Map<number, string>()
 
@@ -307,6 +316,8 @@ export class Sampler {
     const listening = listenDue ? this.readListeners(now) : null
     const logs = now - this.logsAt >= LOGS_MS || !this.logsAt ? Promise.resolve(registry).then(() => this.readLogs(where.logs, now)) : null
     const heavy = now - this.heavyAt >= HEAVY_MS || !this.heavyAt ? this.lookForHeavy(now) : null
+    /* Asked beside `ps`: a module run as a Worker shares the module host's pid, so `ps` cannot tell it. */
+    const workers = workersOf(deps.ask ?? asksNothing)
     /* Settled, so a failure here is held until it is awaited below rather than left unhandled meanwhile. */
     const aside = Promise.allSettled([logs, heavy])
     const finish = async () => {
@@ -331,10 +342,16 @@ export class Sampler {
     const byPid = new Map(this.procs.map((proc) => [proc.pid, proc]))
     /* Kehikot starts the modules, so its tree holds theirs: each module's processes are counted once, under the module. */
     const roots = new Map<string, number>()
+    const shared = await workers
     for (const [id, port] of this.modules) {
+      if (shared.has(id)) continue
       const pid = port === null ? undefined : this.portPid(id, port)
       if (pid !== undefined) roots.set(id, pid)
     }
+    /* The module host is a root of its own: its process is out of Kehikot's tree, and none of the Workers' is it. */
+    const hostPid = [...shared.values()][0]?.pid
+    if (hostPid !== undefined) roots.set(MODULE_HOST, hostPid)
+    const ids = [...this.modules.keys(), ...(hostPid !== undefined ? [MODULE_HOST] : [])]
     const moduleRoots = new Set([...roots].filter(([id]) => id !== TRAFFIC_HOST_BY).map(([, pid]) => pid))
     const treeFor = (root: number) => treeOf(root, this.procs, moduleRoots)
     const cost = (root: number): Point | null => {
@@ -352,9 +369,16 @@ export class Sampler {
       return { at: now, cpu: cpu / seconds, rss }
     }
     const ownersMap = new Map<number, string>()
-    for (const id of this.modules.keys()) {
+    for (const id of ids) {
       const pid = roots.get(id)
       const ring = this.rings.get(id) ?? []
+      const run = shared.get(id)
+      if (run) {
+        const point = workerPoint(this.shared.get(id), run, seconds, now)
+        this.trees.set(id, 0)
+        this.rings.set(id, (point ? [...ring, point] : ring).slice(-RING))
+        continue
+      }
       if (pid === undefined) {
         this.trees.delete(id)
         this.rings.set(id, [])
@@ -369,7 +393,9 @@ export class Sampler {
          so nothing was new and the CPU and Memory charts of a page opened on a fresh start stayed empty. */
       this.rings.set(id, (point ? [...ring, point] : ring).slice(-RING))
     }
-    for (const id of [...this.rings.keys()]) if (!this.modules.has(id)) this.rings.delete(id)
+    for (const id of [...this.rings.keys()]) if (!ids.includes(id)) this.rings.delete(id)
+    for (const id of [...this.trees.keys()]) if (!ids.includes(id)) this.trees.delete(id)
+    this.shared = shared
     this.ownersMap = ownersMap
     this.selfPoint = cost(deps.pid) ?? this.selfPoint
     this.idle.see(this.procs, this.cpuBefore, seconds, now)
@@ -502,9 +528,12 @@ export class Sampler {
   private said(): Snapshot {
     const now = this.deps.now()
     const day = (times: readonly number[] | undefined) => times?.filter((at) => at >= now - DAY_MS) ?? []
-    const modules: ModuleHealth[] = [...this.modules].map(([id, port]) => {
+    const listed: [string, number | null][] = [...this.modules, ...(this.shared.size && this.rings.has(MODULE_HOST) ? [[MODULE_HOST, null] as [string, null]] : [])]
+    const modules: ModuleHealth[] = listed.map(([id, port]) => {
       const points = this.rings.get(id) ?? []
+      const run = this.shared.get(id)
       return {
+        ...(run ? { shared: { pid: run.pid, elu: (run as { elu?: number | null }).elu ?? null } } : {}),
         id,
         port,
         running: this.trees.has(id),
