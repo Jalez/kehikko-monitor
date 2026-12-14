@@ -2,7 +2,8 @@
 // container is drawn at, 380, 280 and 200 px, light and dark: the Health view (Memory, Network and the modules
 // table; no CPU chart), and the Checkouts view: idle conversations flagged (the summary, each one with
 // how to stop it, and how to get the module that keeps worktrees), and nothing flagged. Writes PNGs to
-// visual/shots/ and fails when a page is wider than its window or the page threw.
+// visual/shots/ and fails when a page is wider than its window, the page threw, or a chart's axis label crosses
+// its chart's box or another label (`axisLabelsWrong`). The timeline is photographed in each of its styles.
 //
 //   node visual/shoot.mjs        (after `bunx vite build --config visual/vite.config.ts`; see .github/workflows/visual.yml)
 //
@@ -34,7 +35,31 @@ const CASES = [
   { name: 'idle-flags', query: 'case=flags', wait: '[data-idle-busy]' },
   { name: 'idle-none', query: 'case=none', wait: '[data-idle-none]' },
   { name: 'health', query: 'case=health', wait: '[data-testid="tile-memory"]' },
+  { name: 'timeline', query: 'case=timeline', wait: '[data-testid="timeline-chart"] .recharts-xAxis text' },
 ]
+
+/**
+ * Every chart's axis labels (times along the bottom, values up the side), measured as drawn: each one's box inside
+ * its chart's box (the <svg>, which clips what crosses it), and no two of one axis overlapping. Returns a sentence per wrong label; none is right.
+ */
+function axisLabelsWrong() {
+  const wrong = []
+  for (const svg of document.querySelectorAll('svg.recharts-surface')) {
+    const chart = svg.getBoundingClientRect()
+    for (const axis of svg.querySelectorAll('.recharts-xAxis, .recharts-yAxis')) {
+      const boxes = [...axis.querySelectorAll('text')].filter((text) => text.textContent).map((text) => ({ text: text.textContent, box: text.getBoundingClientRect() }))
+      for (const { text, box } of boxes) {
+        if (box.left < chart.left - 0.5 || box.right > chart.right + 0.5 || box.top < chart.top - 0.5 || box.bottom > chart.bottom + 0.5)
+          wrong.push(`"${text}" crosses its chart: label ${box.left.toFixed(1)}–${box.right.toFixed(1)} × ${box.top.toFixed(1)}–${box.bottom.toFixed(1)}, chart ${chart.left.toFixed(1)}–${chart.right.toFixed(1)} × ${chart.top.toFixed(1)}–${chart.bottom.toFixed(1)}`)
+      }
+      const across = axis.classList.contains('recharts-xAxis')
+      const sorted = boxes.sort((a, b) => (across ? a.box.left - b.box.left : a.box.top - b.box.top))
+      for (let i = 1; i < sorted.length; i++)
+        if (across ? sorted[i].box.left < sorted[i - 1].box.right : sorted[i].box.top < sorted[i - 1].box.bottom) wrong.push(`"${sorted[i - 1].text}" and "${sorted[i].text}" overlap`)
+    }
+  }
+  return wrong
+}
 
 const browser = await chromium.launch()
 const wrong = []
@@ -52,6 +77,7 @@ try {
         if (errors.length) wrong.push(`${shot.name} ${width} ${theme}: ${errors.join('; ')}`)
         const wide = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.querySelector('[data-kehikot-scroll]')?.scrollWidth ?? 0))
         if (wide > width) wrong.push(`${shot.name} at ${width}px ${theme}: ${wide}px wide`)
+        for (const label of await page.evaluate(axisLabelsWrong)) wrong.push(`${shot.name} at ${width}px ${theme}: ${label}`)
         const file = join(shots, `monitor-${shot.name}-${width}-${theme}.png`)
         await page.screenshot({ path: file, fullPage: true })
         console.log(file)

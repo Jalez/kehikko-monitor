@@ -8,6 +8,9 @@ import { CheckoutsView, type Read } from '../src/view/checkouts.tsx'
 import { judged } from '../src/health/model.ts'
 import { emptyNet } from '../src/health/network.ts'
 import { HealthView } from '../src/view/health.tsx'
+import { Timeline } from '../src/view/timeline.tsx'
+import { call } from '../test/fixtures.ts'
+import type { Style } from '../src/traffic/model.ts'
 import { snapshotOf } from '../test/health-fixtures.ts'
 
 /*
@@ -17,6 +20,7 @@ import { snapshotOf } from '../test/health-fixtures.ts'
  *   ?case=flags   two idle conversations that keep using the CPU (one started by a Kehikot module), no keeper, two conversations.
  *   ?case=none    nothing idle and busy, a keeper's sizes.
  *   ?case=health  the Health view: Memory and Network, and the modules table with each one's CPU; no CPU chart.
+ *   ?case=timeline  the Calls per second timeline, five minutes of three callers, in each style (lines, bars, area).
  *   ?theme=dark   the `dark` class on <html>, set before the first draw, as `useHost` sets it from the host.
  */
 
@@ -66,7 +70,24 @@ const snapshot = snapshotOf(NOW)
 /* A minute of the computer's download and upload, every 2 s. */
 const net = { ...emptyNet(), at: NOW, down: 2_400_000, up: 120_000, interfaces: ['en0'], every: 2, points: Array.from({ length: 30 }, (_, i) => ({ at: NOW - (29 - i) * 2000, down: 1_500_000 + 900_000 * Math.abs(Math.sin(i / 4)), up: 80_000 + 40_000 * Math.abs(Math.cos(i / 5)) })) }
 
+const timeline = params.get('case') === 'timeline'
+/* Five minutes of three callers, a call every few seconds each: enough for every style to draw marks. */
+const TRAFFIC = Array.from({ length: 300 }, (_, i) =>
+  call({ at: NOW - (300 - i) * 1000, by: ['kehikot.kanban', 'kehikko', 'kehikot.claude'][i % 3], reason: 'tracker.get' }),
+)
+const STYLES: Style[] = ['lines', 'bars', 'area']
+
 function Page() {
+  if (timeline)
+    return (
+      <div data-kehikot-page className="flex min-h-screen min-w-0 flex-col text-sm">
+        <main data-kehikot-scroll className="flex min-h-0 flex-1 flex-col gap-4 p-3" data-timeline-shot>
+          {STYLES.map((style) => (
+            <Timeline key={style} calls={TRAFFIC} range={5} order={['kehikot.kanban', 'kehikko', 'kehikot.claude']} only={null} now={NOW} style={style} />
+          ))}
+        </main>
+      </div>
+    )
   if (health)
     return (
       <div data-kehikot-page className="flex min-h-screen min-w-0 flex-col text-sm">
