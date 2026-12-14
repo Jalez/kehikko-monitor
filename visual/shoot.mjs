@@ -34,35 +34,43 @@ const THEMES = ['light', 'dark']
 const CASES = [
   { name: 'idle-flags', query: 'case=flags', wait: '[data-idle-busy]' },
   { name: 'idle-none', query: 'case=none', wait: '[data-idle-none]' },
-  { name: 'health', query: 'case=health', wait: '[data-testid="tile-memory"]' },
-  { name: 'timeline', query: 'case=timeline', wait: '[data-testid="timeline-chart"] .recharts-xAxis text' },
+  { name: 'health', query: 'case=health', wait: '[data-testid="tile-memory"]', axes: true },
+  { name: 'timeline', query: 'case=timeline', wait: '[data-testid="timeline-chart"] .recharts-xAxis text', axes: true },
 ]
 
 /**
  * Every chart's axis labels (times along the bottom, values up the side), measured as drawn: each one's box inside
- * its chart's box (the <svg>, which clips what crosses it), and no two of one axis overlapping. Returns a sentence per wrong label; none is right.
+ * its chart's box (the <svg>, which clips what crosses it), and no two of one axis overlapping. Recharts 2 draws a
+ * label inside its axis's layer, Recharts 3 in a layer of labels beside it: both are read. Returns a sentence per
+ * wrong label, and how many labels were measured (none measured on a page with axes is wrong too: the check would
+ * have passed without looking).
  */
 function axisLabelsWrong() {
   const wrong = []
+  let measured = 0
   for (const svg of document.querySelectorAll('svg.recharts-surface')) {
     const chart = svg.getBoundingClientRect()
-    for (const axis of svg.querySelectorAll('.recharts-xAxis, .recharts-yAxis')) {
-      const boxes = [...axis.querySelectorAll('text')].filter((text) => text.textContent).map((text) => ({ text: text.textContent, box: text.getBoundingClientRect() }))
+    for (const side of ['x', 'y']) {
+      const texts = new Set(svg.querySelectorAll(`.recharts-${side}Axis text, .recharts-${side}Axis-tick-labels text`))
+      const boxes = [...texts].filter((text) => text.textContent).map((text) => ({ text: text.textContent, box: text.getBoundingClientRect() }))
+      measured += boxes.length
       for (const { text, box } of boxes) {
         if (box.left < chart.left - 0.5 || box.right > chart.right + 0.5 || box.top < chart.top - 0.5 || box.bottom > chart.bottom + 0.5)
           wrong.push(`"${text}" crosses its chart: label ${box.left.toFixed(1)}–${box.right.toFixed(1)} × ${box.top.toFixed(1)}–${box.bottom.toFixed(1)}, chart ${chart.left.toFixed(1)}–${chart.right.toFixed(1)} × ${chart.top.toFixed(1)}–${chart.bottom.toFixed(1)}`)
       }
-      const across = axis.classList.contains('recharts-xAxis')
+      const across = side === 'x'
       const sorted = boxes.sort((a, b) => (across ? a.box.left - b.box.left : a.box.top - b.box.top))
       for (let i = 1; i < sorted.length; i++)
         if (across ? sorted[i].box.left < sorted[i - 1].box.right : sorted[i].box.top < sorted[i - 1].box.bottom) wrong.push(`"${sorted[i - 1].text}" and "${sorted[i].text}" overlap`)
     }
   }
-  return wrong
+  return { wrong, measured }
 }
 
 const browser = await chromium.launch()
 const wrong = []
+/** How many axis labels each case had measured, over its widths and themes: a case with axes and none is wrong. */
+const measured = new Map()
 try {
   for (const theme of THEMES) {
     for (const width of WIDTHS) {
@@ -77,7 +85,9 @@ try {
         if (errors.length) wrong.push(`${shot.name} ${width} ${theme}: ${errors.join('; ')}`)
         const wide = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.querySelector('[data-kehikot-scroll]')?.scrollWidth ?? 0))
         if (wide > width) wrong.push(`${shot.name} at ${width}px ${theme}: ${wide}px wide`)
-        for (const label of await page.evaluate(axisLabelsWrong)) wrong.push(`${shot.name} at ${width}px ${theme}: ${label}`)
+        const labels = await page.evaluate(axisLabelsWrong)
+        for (const label of labels.wrong) wrong.push(`${shot.name} at ${width}px ${theme}: ${label}`)
+        measured.set(shot.name, (measured.get(shot.name) ?? 0) + labels.measured)
         const file = join(shots, `monitor-${shot.name}-${width}-${theme}.png`)
         await page.screenshot({ path: file, fullPage: true })
         console.log(file)
@@ -88,6 +98,7 @@ try {
 } finally {
   await browser.close()
 }
+for (const shot of CASES) if (shot.axes && !measured.get(shot.name)) wrong.push(`${shot.name}: no axis label was measured at any width`)
 if (wrong.length) {
   console.error(`Not right:\n${wrong.join('\n')}`)
   process.exit(1)
