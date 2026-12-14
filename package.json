@@ -22,7 +22,7 @@
     "@tanstack/react-virtual": "3.13.12",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "kehikot-module-protocol": "git+https://github.com/Jalez/kehikko-protocol.git#6bed4a5fd5f016255bec4d1ffdb72f2d16e8709e",
+    "kehikot-module-protocol": "git+https://github.com/Jalez/kehikko-protocol.git#v2.180.0",
     "lucide-react": "^1.33.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
