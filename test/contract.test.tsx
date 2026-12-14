@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { resetServerStanding } from 'kehikot-module-protocol/client'
 import { eventFrame } from 'kehikot-module-protocol/serve'
 
 import { HEALTH_EVENTS, NETWORK_EVENTS, makeStream, stopPumps, type Sources } from '../live.ts'
@@ -20,53 +21,15 @@ import { snapshotOf } from './health-fixtures.ts'
 const NOW = Date.now()
 const SEC = (n: number) => n * 1000
 
-/** A page's EventSource, over Bun's own fetch: the browser's wire, with the page's own address to resolve against. */
-function eventSourceAt(pageUrl: string) {
-  const opened: { close: () => void }[] = []
-  class Source {
-    static CONNECTING = 0
-    static OPEN = 1
-    static CLOSED = 2
-    readyState = 0
-    onopen: (() => void) | null = null
-    onmessage: ((message: { data: string }) => void) | null = null
-    onerror: (() => void) | null = null
-    private abort = new AbortController()
-    constructor(address: string) {
-      const url = new URL(address, pageUrl)
-      opened.push(this)
-      void this.run(url)
-    }
-    addEventListener() {}
-    close() {
-      this.readyState = 2
-      this.abort.abort()
-    }
-    private async run(url: URL) {
-      try {
-        const reply = await fetch(url, { signal: this.abort.signal, headers: { accept: 'text/event-stream' } })
-        if (!reply.ok || !reply.body) throw new Error(String(reply.status))
-        this.readyState = 1
-        this.onopen?.()
-        let text = ''
-        const reader = reply.body.pipeThrough(new TextDecoderStream()).getReader()
-        for (;;) {
-          const { value, done } = await reader.read()
-          if (done) break
-          text += value
-          for (let end = text.indexOf('\n\n'); end >= 0; end = text.indexOf('\n\n')) {
-            const block = text.slice(0, end)
-            text = text.slice(end + 2)
-            const data = block.split('\n').filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n')
-            if (data) this.onmessage?.({ data })
-          }
-        }
-      } catch {
-        if (this.readyState !== 2) this.onerror?.()
-      }
-    }
-  }
-  return { Source: Source as unknown as typeof EventSource, opened }
+/**
+ * A page's `fetch`, over Bun's own: the browser's wire, with the page's own address to resolve against.
+ * The page reads its streams with it (the protocol's `StreamSource`, 2.152.0), so the stream here is
+ * the page's real client end to end.
+ */
+const realFetch = globalThis.fetch
+function fetchAt(pageUrl: string): typeof fetch {
+  return ((input: RequestInfo | URL, init?: RequestInit) =>
+    realFetch(input instanceof Request ? input : new URL(String(input), pageUrl), init)) as typeof fetch
 }
 
 /** Bun serving what `doors()` would: the stream door's emit as `text/event-stream`. */
@@ -115,11 +78,12 @@ function Page() {
   return <HealthView snapshot={health.snapshot} judged={judged(health.snapshot, NOW)} problem={health.problem} now={NOW} net={network.net} netProblem={network.problem} box={{ width: 600, height: 700 }} />
 }
 
-const original = globalThis.EventSource
 afterEach(() => {
   cleanup()
   stopPumps()
-  globalThis.EventSource = original
+  globalThis.fetch = realFetch
+  /* What this page learnt of its server is the page's, not the next test file's. */
+  resetServerStanding()
 })
 
 /** How many points a chart holds: the keyboard walks it from its last point to its first. */
@@ -133,8 +97,7 @@ describe.each([['/app'], ['/app/'], ['/app/?kehikot=1']])('the real server into 
     let health = snapshotOf(NOW)
     let network = net(NOW, 20)
     const server = serve({ health: async () => health, network: async () => network })
-    const { Source } = eventSourceAt(`http://127.0.0.1:${server.port}${entry}`)
-    globalThis.EventSource = Source
+    globalThis.fetch = fetchAt(`http://127.0.0.1:${server.port}${entry}`)
     render(<Page />)
     try {
       await waitFor(() => expect(screen.getByTestId('tile-memory-value').textContent).toBe('960 MB'), { timeout: 2000 })
@@ -145,6 +108,8 @@ describe.each([['/app'], ['/app/'], ['/app/?kehikot=1']])('the real server into 
       await waitFor(() => expect(screen.getByTestId('tile-memory-value').textContent).not.toBe('960 MB'), { timeout: 2000 })
       expect(pointsIn('tile-memory')).toBe(1)
     } finally {
+      /* The page lets go of its streams before the server goes: a stream dropped under a mounted page is the server gone. */
+      cleanup()
       server.stop(true)
     }
   })
@@ -164,13 +129,15 @@ describe('what the page holds as the stream goes on', () => {
     const health = snapshotOf(NOW)
     const network = net(NOW, 20)
     const server = serve({ health: async () => health, network: async () => network }, 20)
-    globalThis.EventSource = eventSourceAt(`http://127.0.0.1:${server.port}/app/`).Source
+    globalThis.fetch = fetchAt(`http://127.0.0.1:${server.port}/app/`)
     render(<Counts />)
     try {
       await waitFor(() => expect(counts()).toBe('6:20:'), { timeout: 2000 })
       await new Promise((resolve) => setTimeout(resolve, 200)) /* ten ticks, none with news */
       expect(counts()).toBe('6:20:')
     } finally {
+      /* The page lets go of its streams before the server goes: a stream dropped under a mounted page is the server gone. */
+      cleanup()
       server.stop(true)
     }
   })
@@ -179,7 +146,7 @@ describe('what the page holds as the stream goes on', () => {
     let health = snapshotOf(NOW)
     let network = net(NOW, 20)
     const server = serve({ health: async () => health, network: async () => network }, 20)
-    globalThis.EventSource = eventSourceAt(`http://127.0.0.1:${server.port}/app/`).Source
+    globalThis.fetch = fetchAt(`http://127.0.0.1:${server.port}/app/`)
     render(<Counts />)
     const visibility = (state: 'hidden' | 'visible') => {
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
@@ -199,6 +166,7 @@ describe('what the page holds as the stream goes on', () => {
       expect(counts()).toBe('9:22:')
     } finally {
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+      cleanup()
       server.stop(true)
     }
   })
@@ -210,7 +178,7 @@ describe('what the page holds as the stream goes on', () => {
     const health: Snapshot = { ...snapshotOf(NOW), modules: snapshotOf(NOW).modules.map((m) => ({ ...m, points: [] as Snapshot['modules'][number]['points'] })) }
     const network = net(NOW, 0)
     const server = serve({ health: async () => health, network: async () => network }, 20)
-    globalThis.EventSource = eventSourceAt(`http://127.0.0.1:${server.port}/app`).Source
+    globalThis.fetch = fetchAt(`http://127.0.0.1:${server.port}/app`)
     render(<Counts />)
     const sample = (n: number) => {
       health.at = NOW + n * SEC(5)
@@ -226,6 +194,8 @@ describe('what the page holds as the stream goes on', () => {
       sample(3)
       await waitFor(() => expect(counts()).toBe('3:3:'), { timeout: 2000 })
     } finally {
+      /* The page lets go of its streams before the server goes: a stream dropped under a mounted page is the server gone. */
+      cleanup()
       server.stop(true)
     }
   })
