@@ -12,7 +12,8 @@ import { ID } from '../../manifest.ts'
  * (`kept`, `remember`, `read`, through `useKept`) is what its header's switches chose, for this
  * container.
  */
-export type Host = Pick<ProtocolHost, 'where' | 'projectPath' | 'theme' | 'header' | 'request'> &
+export type Host = Partial<Pick<ProtocolHost, 'drawsHeader' | 'headerPressed'>> &
+  Pick<ProtocolHost, 'where' | 'projectPath' | 'theme' | 'header' | 'request'> &
   Partial<Pick<ProtocolHost, 'kept' | 'remember' | 'footer' | 'drawsFooter' | 'ready'>>
 
 /** The host as the page holds it: a screen's `Host`, and what `useKept` reads and writes. */

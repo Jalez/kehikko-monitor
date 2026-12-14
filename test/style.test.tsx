@@ -5,7 +5,7 @@ import { useRef, useState } from 'react'
 import type { TrafficCall } from 'kehikot-module-protocol'
 
 import { Timeline, LINES_NARROW, bucketSaid, drawnCallers } from '../src/view/timeline.tsx'
-import { HeaderMenus } from '../src/components/header-menus.tsx'
+import { HeaderFallback } from 'kehikot-module-protocol/client/header-fallback'
 import { headerItems, type HeaderState } from '../src/header.ts'
 import { BUCKETS_MS, callerOf, type Style } from '../src/traffic/model.ts'
 import type { Host } from '../src/wire/use-kehikot.ts'
@@ -97,12 +97,11 @@ describe('the chart styles', () => {
   test('the Chart switch in the header presses style, for agents too', async () => {
     const state: HeaderState = { range: 5, style: 'lines', paused: false, caller: null, callers: order }
     const pressed: unknown[] = []
-    render(<HeaderMenus items={headerItems(state)} onPress={(press) => pressed.push(press)} />)
-    const view = document.querySelector('[data-menu="view"]')!
+    render(<HeaderFallback host={{ where: 'unhosted' }} items={headerItems(state)} onPress={(press) => pressed.push(press)} />)
     await act(async () => {
-      fireEvent.keyDown(view, { key: 'ArrowDown' })
+      fireEvent.click(screen.getByRole('button', { name: /^Menu/ }))
     })
-    const bars = screen.getAllByRole('menuitemradio', { hidden: true }).find((one) => one.textContent?.includes('Bars')) ?? screen.getAllByText('Bars')[0]!
+    const bars = document.querySelector('[data-item="style"][data-option="bars"]')!
     await act(async () => {
       fireEvent.click(bars)
     })

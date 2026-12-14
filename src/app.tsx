@@ -4,7 +4,7 @@ import { CheckoutsView, useCheckouts, type Read } from '@/view/checkouts'
 import type { HeaderItem, PressValue } from 'kehikot-module-protocol'
 import { Cover, coverFor, useKept, useServerStanding } from 'kehikot-module-protocol/client/react'
 
-import { HeaderMenus } from '@/components/header-menus'
+import { HeaderFallback, headerFallbackShows } from 'kehikot-module-protocol/client/header-fallback'
 import { footerItems } from '@/footer'
 import { VIEWS, headerItems, pressed, type HeaderState, type View } from '@/header'
 import { emptySnapshot, judged as judge } from '@/health/model'
@@ -197,10 +197,10 @@ export function Screen({
 
   return (
     <div data-kehikot-page className="flex h-screen min-w-0 flex-col text-sm">
-      {host.where === 'unhosted' ? (
+      {headerFallbackShows(host, { whileListening: false }) ? (
         <header className="flex min-h-9 shrink-0 items-center gap-2 border-b px-2">
           <span className="text-xs font-medium">Monitor</span>
-          <HeaderMenus items={items} onPress={onPress} />
+          <HeaderFallback host={host} items={items} onPress={onPress} align="left" className="relative shrink-0" />
         </header>
       ) : null}
       <main key={again} data-kehikot-scroll className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-3">
