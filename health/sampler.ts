@@ -296,31 +296,37 @@ export class Sampler {
     const { deps } = this
     const now = deps.now()
     const where = places(deps)
-    if (now - this.registryAt >= REGISTRY_MS || !this.registryAt) {
-      this.modules = await registered(where.registry, deps.files ?? FILES, this.registry)
-      const host = hostPorts(deps.env)
-      if (host.length) this.modules.set(TRAFFIC_HOST_BY, host[0] as number)
-      this.registryAt = now
-      this.hostPorts = host
+    /*
+     * Everything that does not need another's answer starts at once. `ps`, `lsof` and the heavy-work scan's
+     * own `ps` each take some 50 ms on macOS: one after another, a cold sample (the `health` tool's first call
+     * after Monitor sat unwatched, and the page's first look) waited for all three and the log reads between.
+     * Now it waits for the slowest. The logs need the registry's module list, so they follow it.
+     */
+    const registry = now - this.registryAt >= REGISTRY_MS || !this.registryAt ? this.readRegistry(where.registry, now) : null
+    const listenDue = now - this.listenAt >= LISTEN_MS || !this.listenAt
+    const listening = listenDue ? this.readListeners(now) : null
+    const logs = now - this.logsAt >= LOGS_MS || !this.logsAt ? Promise.resolve(registry).then(() => this.readLogs(where.logs, now)) : null
+    const heavy = now - this.heavyAt >= HEAVY_MS || !this.heavyAt ? this.lookForHeavy(now) : null
+    /* Settled, so a failure here is held until it is awaited below rather than left unhandled meanwhile. */
+    const aside = Promise.allSettled([logs, heavy])
+    const finish = async () => {
+      for (const one of await aside) if (one.status === 'rejected') throw one.reason
     }
+    let listed: string
     try {
-      this.procs = parseNamedPs(await deps.run('ps', ['-A', '-o', PS_COLUMNS], 5_000))
-      this.why = ''
+      listed = await deps.run('ps', ['-A', '-o', PS_COLUMNS], 5_000)
     } catch (error) {
       this.why = `Monitor could not list this computer's processes: ${error instanceof Error ? error.message : String(error)}`
       this.lastSample = now
-      return
+      await Promise.all([registry, listening])
+      return finish()
     }
+    this.procs = parseNamedPs(listed)
+    this.why = ''
+    await Promise.all([registry, listening])
     const alive = new Set(this.procs.map((proc) => proc.pid))
-    const lost = [...this.listeners.values()].some((pid) => !alive.has(pid))
-    if (now - this.listenAt >= LISTEN_MS || lost || !this.listenAt) {
-      try {
-        this.listeners = parseListeners(await deps.run('lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-Fpn'], 5_000))
-      } catch {
-        this.listeners = new Map()
-      }
-      this.listenAt = now
-    }
+    /* A server gone since the listeners were read: read them again now, after this `ps`. */
+    if (!listenDue && [...this.listeners.values()].some((pid) => !alive.has(pid))) await this.readListeners(now)
     const seconds = this.sampleBefore ? (now - this.sampleBefore) / 1000 : 0
     const byPid = new Map(this.procs.map((proc) => [proc.pid, proc]))
     /* Kehikot starts the modules, so its tree holds theirs: each module's processes are counted once, under the module. */
@@ -371,11 +377,29 @@ export class Sampler {
     this.cpuBefore = new Map(this.procs.map((proc) => [proc.pid, proc.cpu]))
     this.sampleBefore = now
     this.lastSample = now
-    if (now - this.logsAt >= LOGS_MS || !this.logsAt) await this.readLogs(where.logs, now)
-    if (now - this.heavyAt >= HEAVY_MS || !this.heavyAt) await this.lookForHeavy(now)
+    await finish()
   }
 
   private hostPorts: number[] = []
+
+  /** The registered modules and their ports, and Kehikot's own. */
+  private async readRegistry(dir: string, now: number): Promise<void> {
+    this.modules = await registered(dir, this.deps.files ?? FILES, this.registry)
+    const host = hostPorts(this.deps.env)
+    if (host.length) this.modules.set(TRAFFIC_HOST_BY, host[0] as number)
+    this.registryAt = now
+    this.hostPorts = host
+  }
+
+  /** Which pid answers on each listening TCP port. */
+  private async readListeners(now: number): Promise<void> {
+    try {
+      this.listeners = parseListeners(await this.deps.run('lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-Fpn'], 5_000))
+    } catch {
+      this.listeners = new Map()
+    }
+    this.listenAt = now
+  }
 
   /** The flagged conversations with their folders (one `lsof` for those not read yet) and the module that started each, if one did. */
   private async idleSessions(owners: ReadonlyMap<number, string>): Promise<IdleNow['sessions']> {
