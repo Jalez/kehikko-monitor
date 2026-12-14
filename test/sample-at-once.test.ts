@@ -99,4 +99,25 @@ describe('a sample starts its spawns together', () => {
       sampler.stop()
     }
   })
+
+  test('every spawn failing (ps for the sample and for the heavy scan, lsof): the sample still answers, with why', async () => {
+    const { deps, ran } = world()
+    const broken: Deps = {
+      ...deps,
+      run: async (file, args) => {
+        ran.push(`${file} ${args.join(' ')}`)
+        throw new Error(`no ${file}`)
+      },
+    }
+    const sampler = new Sampler(broken)
+    try {
+      const snap = await sampler.snapshot()
+      expect(snap.why).toContain('no ps')
+      expect(snap.outside).toEqual([])
+      /* Both ps were tried: the failure of the heavy scan's own is its own, not the sample's. */
+      expect(ran.filter((one) => one.startsWith('ps -A'))).toHaveLength(2)
+    } finally {
+      sampler.stop()
+    }
+  })
 })
