@@ -174,6 +174,32 @@ export interface ModuleHealth {
   points: Point[]
   /** When it crashed in the last 24 hours, oldest first. */
   crashedAt: number[]
+  /**
+   * It runs as a Worker in Kehikot's shared module host (protocol 2.180.0, `traffic.read`'s `workers`): `pid` is
+   * the module host's, shared with the others, so its point is its own thread's CPU and its heap (`rss` holds the
+   * heap), not a process tree's. Absent for a module that runs as a process of its own.
+   */
+  shared?: { pid: number; elu: number | null }
+}
+
+/** The process Kehikot runs its Worker modules in: a row of its own, so neither Kehikot's nor any module's counts it. */
+export const MODULE_HOST = 'kehikot.module-host'
+
+/** A Worker as the host says it (`traffic.read`'s `workers`): the fields a point is made from. */
+export interface WorkerRun {
+  pid: number
+  heapBytes: number
+  cpuMs: number | null
+  uptimeS: number
+}
+
+/**
+ * A Worker's point: its own thread's CPU between two looks of the same run, in cores, and its heap as its memory.
+ * Null on the first look, on a restart (`uptimeS` went back) or where the host cannot say its thread's CPU.
+ */
+export function workerPoint(before: WorkerRun | undefined, now: WorkerRun, seconds: number, at: number): Point | null {
+  if (!before || !seconds || now.cpuMs === null || before.cpuMs === null || now.uptimeS < before.uptimeS) return null
+  return { at, cpu: Math.max(0, now.cpuMs - before.cpuMs) / 1000 / seconds, rss: now.heapBytes }
 }
 
 export interface Snapshot {
@@ -348,7 +374,10 @@ export function healthSaid(snapshot: Snapshot, now: number, view: HealthView = '
   const byId = new Map(snapshot.modules.map((m) => [m.id, m]))
   const row = (m: ModuleHealth) => {
     const cpu = average(m.points.slice(-6))
-    return `${nameOf(m.id)}${m.id === TRAFFIC_HOST_BY ? '' : ` (${m.id})`}: ${m.running ? `${percent(cpu)} CPU, ${sizeSaid(m.now?.rss ?? 0)}, ${m.procs} ${m.procs === 1 ? 'process' : 'processes'}` : 'not running'}`
+    const what = m.shared
+      ? `${percent(cpu)} CPU, ${sizeSaid(m.now?.rss ?? 0)} heap, a Worker in the module host (pid ${m.shared.pid}, shared)`
+      : `${percent(cpu)} CPU, ${sizeSaid(m.now?.rss ?? 0)}, ${m.procs} ${m.procs === 1 ? 'process' : 'processes'}`
+    return `${nameOf(m.id)}${m.id === TRAFFIC_HOST_BY ? '' : ` (${m.id})`}: ${m.running ? what : 'not running'}`
   }
   if (view === 'now') {
     lines.push(memorySaid(snapshot))

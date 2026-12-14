@@ -370,8 +370,8 @@ function Modules({ snapshot, judged }: { snapshot: Snapshot; judged: readonly Ju
                 <tr key={one.id} className="border-t">
                   <td className="py-1 pr-2">{one.name}</td>
                   <td className="py-1 pr-2 text-right">{m.running ? percent(average(m.points.slice(-6))) : '—'}</td>
-                  <td className="py-1 pr-2 text-right">{m.running && m.now ? sizeSaid(m.now.rss) : '—'}</td>
-                  <td className={`py-1 ${LEVEL_TONE[one.level]}`}>{one.level === 'normal' ? (m.running ? 'running' : 'not running') : `${LEVEL_SAID[one.level]}: ${one.said}`}</td>
+                  <td className="py-1 pr-2 text-right">{m.running && m.now ? `${sizeSaid(m.now.rss)}${m.shared ? ' heap' : ''}` : '—'}</td>
+                  <td className={`py-1 ${LEVEL_TONE[one.level]}`}>{one.level === 'normal' ? (m.running ? (m.shared ? 'running, in the module host' : 'running') : 'not running') : `${LEVEL_SAID[one.level]}: ${one.said}`}</td>
                 </tr>
               )
             })}
