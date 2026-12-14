@@ -3,6 +3,7 @@ import { Area, AreaChart, Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, 
 
 import { ChartContainer, ChartTooltip, ChartTooltipContent, cssKey, type ChartConfig } from '@/components/ui/chart'
 import { hideTip, showTip, useTip } from '@/lib/one-tip'
+import { EdgeTick, TIME_AXIS, edgeTicks, labelPx } from '@/view/axis'
 import type { TrafficCall } from 'kehikot-module-protocol'
 
 import { BUCKETS_MS, OTHER, buckets, callerLabel, callerOf, freeKey, isFree, type Caller, type Range, type Style } from '../traffic/model.ts'
@@ -32,6 +33,10 @@ export const seriesColour = (slot: number) => (slot < 0 ? 'var(--series-other)' 
 /** Under this many pixels, lines are too many to follow: the busiest few get their own. */
 export const NARROW_PX = 420
 export const LINES_NARROW = 5
+
+/** The y axis's width, and the plot's margin: the x axis's labels are chosen against the room between. */
+const Y_PX = 34
+const margin = { top: 4, right: 4, bottom: 0, left: 0 }
 
 const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
 
@@ -134,8 +139,14 @@ export const Timeline = memo(function Timeline({ calls, range, order, only, now,
   const total = useMemo(() => mine.filter((call) => call.at >= from && call.side !== 'seen').length, [mine, from])
 
   const grid = <CartesianGrid vertical={false} stroke="var(--grid)" />
-  const x = <XAxis dataKey="t" type="number" domain={['dataMin', 'dataMax']} scale="time" tickFormatter={clock} tickLine={false} axisLine={false} minTickGap={48} tick={{ fontSize: 10 }} />
-  const y = <YAxis width={28} tickLine={false} axisLine={false} allowDecimals tick={{ fontSize: 10 }} />
+  /* The plot spans the figure less the y axis and the right margin; its labels are chosen to fit it (`edgeTicks`). */
+  const first = data[0]?.t ?? from
+  const last = data.at(-1)?.t ?? now
+  const ticks = useMemo(() => edgeTicks(first, last, width === null ? null : width - Y_PX - margin.right, labelPx(clock(last))), [first, last, width])
+  const x = (
+    <XAxis dataKey="t" type="number" domain={[first, last]} scale="time" ticks={ticks} {...TIME_AXIS} tick={<EdgeTick ticks={ticks} format={clock} />} />
+  )
+  const y = <YAxis width={Y_PX} tickLine={false} axisLine={false} allowDecimals tick={{ fontSize: 10 }} />
   const tooltip = (cursor: object) => (
     <ChartTooltip
       cursor={cursor}
@@ -154,7 +165,6 @@ export const Timeline = memo(function Timeline({ calls, range, order, only, now,
       ))}
     </defs>
   )
-  const margin = { top: 4, right: 4, bottom: 0, left: 0 }
   const colour = (caller: Caller) => `var(--color-${cssKey(caller)})`
 
   const chart =

@@ -24,6 +24,7 @@ import type { SpeedAction } from '@/wire/use-network'
 import { Plot } from '@/view/plot'
 import { HEAD_HEIGHT, memoryTip, networkLayout, networkTip, niceTop, PAD_X, PAD_Y, ROW_GAP, SUB_HEIGHT, type TileLayout } from '@/view/tiles'
 import { useBox } from '@/view/use-box'
+import { EdgeTick, TIME_AXIS, ValueTick } from '@/view/axis'
 
 /**
  * The Health view: how heavy and how well Kehikot and its modules are running on this computer, at
@@ -263,14 +264,14 @@ function RatesPlot({ data, axes, active }: { data: RatePoint[]; axes: boolean; a
     <ChartContainer config={NETWORK} className="aspect-auto size-full">
       <AreaChart data={data} margin={axes ? { ...AXES_MARGIN, left: 8 } : MARGIN} accessibilityLayer={false}>
         {axes ? <CartesianGrid vertical={false} stroke="var(--grid)" /> : null}
-        {axes ? <YAxis width={56} domain={[0, top]} ticks={[0, top]} tickFormatter={rateSaid} tickLine={false} axisLine={false} tick={{ fontSize: 10 }} interval={0} /> : <YAxis hide domain={[0, top]} />}
+        {axes ? <YAxis width={56} domain={[0, top]} ticks={[0, top]} tickLine={false} axisLine={false} tick={<ValueTick format={rateSaid} />} interval={0} /> : <YAxis hide domain={[0, top]} />}
         {/* The round trip's own scale, on the right with axes. */}
         {axes && latency ? (
-          <YAxis yAxisId="ms" orientation="right" width={44} domain={[0, msTop]} ticks={[0, msTop]} tickFormatter={(v: number) => `${v} ms`} tickLine={false} axisLine={false} tick={{ fontSize: 10 }} interval={0} />
+          <YAxis yAxisId="ms" orientation="right" width={44} domain={[0, msTop]} ticks={[0, msTop]} tickLine={false} axisLine={false} tick={<ValueTick format={(v: number) => `${v} ms`} />} interval={0} />
         ) : (
           <YAxis yAxisId="ms" hide domain={[0, msTop]} />
         )}
-        <XAxis hide={!axes} dataKey="at" type="number" domain={[first, last]} ticks={[first, last]} interval={0} tickLine={false} axisLine={false} height={16} tick={<EdgeTick format={hm} />} />
+        <XAxis hide={!axes} dataKey="at" type="number" domain={[first, last]} ticks={[first, last]} {...TIME_AXIS} tick={<EdgeTick ticks={[first, last]} format={hm} />} />
         {on ? <ReferenceLine x={on.at} stroke="var(--muted-foreground)" strokeDasharray="2 2" /> : null}
         <Area dataKey="down" type="monotone" stroke="var(--color-down)" fill="var(--color-down)" fillOpacity={0.2} strokeWidth={2} isAnimationActive={false} />
         <Area dataKey="up" type="monotone" stroke="var(--color-up)" fill="var(--color-up)" fillOpacity={0.15} strokeWidth={2} strokeDasharray="4 2" isAnimationActive={false} />
@@ -287,17 +288,8 @@ const MARGIN = { top: 2, right: 0, bottom: 0, left: 0 }
 /* Room for the top tick's text above the plot and the last time's below it, so no axis is clipped. */
 const AXES_MARGIN = { top: 6, right: 4, bottom: 0, left: 0 }
 
-/** The first time anchored at its start and the last at its end, so neither runs off the plot. */
-function EdgeTick({ x, y, payload, index, format }: { x?: number; y?: number; payload?: { value: number }; index?: number; format: (value: number) => string }) {
-  return (
-    <text x={x} y={y} dy={10} textAnchor={index === 0 ? 'start' : 'end'} fontSize={10} fill="var(--muted-foreground)">
-      {format(Number(payload?.value ?? 0))}
-    </text>
-  )
-}
-
 function YTicks({ top, format }: { top: number; format: (value: number) => string }) {
-  return <YAxis width={40} domain={[0, top]} ticks={[0, top]} tickFormatter={format} tickLine={false} axisLine={false} tick={{ fontSize: 10 }} interval={0} />
+  return <YAxis width={40} domain={[0, top]} ticks={[0, top]} tickLine={false} axisLine={false} tick={<ValueTick format={format} />} interval={0} />
 }
 
 function AreaPlot<T extends { at: number }>({ data, dataKey, config, axes, active, format }: { data: T[]; dataKey: keyof T & string; config: ChartConfig; axes: boolean; active: number | null; format: (value: number) => string }) {
@@ -310,7 +302,7 @@ function AreaPlot<T extends { at: number }>({ data, dataKey, config, axes, activ
       <AreaChart data={data} margin={axes ? AXES_MARGIN : MARGIN} accessibilityLayer={false}>
         {axes ? <CartesianGrid vertical={false} stroke="var(--grid)" /> : null}
         {axes ? <YTicks top={top} format={format} /> : <YAxis hide domain={[0, top]} />}
-        <XAxis hide={!axes} dataKey="at" type="number" domain={[first, last]} ticks={[first, last]} interval={0} tickLine={false} axisLine={false} height={16} tick={<EdgeTick format={hm} />} />
+        <XAxis hide={!axes} dataKey="at" type="number" domain={[first, last]} ticks={[first, last]} {...TIME_AXIS} tick={<EdgeTick ticks={[first, last]} format={hm} />} />
         {on ? <ReferenceLine x={on.at} stroke="var(--muted-foreground)" strokeDasharray="2 2" /> : null}
         <Area dataKey={dataKey} type="monotone" stroke={`var(--color-${dataKey})`} fill={`var(--color-${dataKey})`} fillOpacity={0.25} strokeWidth={2} isAnimationActive={false} />
         {on ? <ReferenceDot x={on.at} y={Number(on[dataKey])} r={3} fill={`var(--color-${dataKey})`} stroke="var(--background)" /> : null}
