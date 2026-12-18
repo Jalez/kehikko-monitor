@@ -177,7 +177,7 @@ describe('judging', () => {
     for (const view of ['now', 'processes'] as const) expect(healthSaid(snapshotOf(NOW), NOW, view).toLowerCase()).not.toMatch(/restart|p95|calls? (take|fail)|starts/)
     expect(goneSaid('calls')).toContain('no longer tracks call times')
     expect(goneSaid('restarts')).toContain('no longer tracks restarts')
-    expect(goneSaid('disk')).toContain('moved to the Worktrees module')
+    expect(goneSaid('disk')).toContain('Search for worktrees')
     expect(healthSaid(snapshotOf(NOW), NOW)).toContain('Diff crashed in the last hour.')
     /* Who uses the CPU is each module's line; no total of Kehikot's CPU in cores. */
     expect(healthSaid(snapshotOf(NOW), NOW)).toMatch(/^Kehikot and \d+ running modules hold /)
