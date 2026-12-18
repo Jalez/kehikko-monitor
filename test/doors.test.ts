@@ -84,7 +84,7 @@ describe('the doors', () => {
     const restarts = (await rpc('tools/call', { name: 'health', arguments: { view: 'restarts' } })).result.content![0]!.text
     expect(restarts).toContain('no longer tracks restarts')
     const disk = (await rpc('tools/call', { name: 'health', arguments: { view: 'disk' } })).result.content![0]!.text
-    expect(disk).toContain('moved to the Worktrees module')
+    expect(disk).toContain('Search for worktrees')
   })
 
   test('traffic reads the host’s record as Monitor, about no project, and says what repeats', async () => {
