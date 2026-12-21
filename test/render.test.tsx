@@ -1,3 +1,4 @@
+import { journeys } from '../behaviour/steps.ts'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 
@@ -7,6 +8,8 @@ import { headerItems, type HeaderState } from '../src/header.ts'
 import type { Host } from '../src/wire/use-kehikot.ts'
 import type { Traffic } from '../src/wire/use-traffic.ts'
 import { call, polling } from './fixtures.ts'
+
+const { journey, runJourneys } = journeys('render.test.tsx.feature')
 
 afterEach(cleanup)
 
@@ -37,8 +40,9 @@ function draw(over: { host?: Partial<Host>; traffic?: Partial<Traffic>; state?: 
 }
 
 describe('the screen', () => {
-  test('the timeline, named and described for a screen reader, with every caller in its legend', () => {
+  journey('I open Traffic', 'the timeline has an accessible description', function* () {
     draw()
+    yield
     expect(screen.getByRole('heading', { name: 'Calls per second' })).toBeTruthy()
     expect(screen.getByRole('img').getAttribute('aria-label')).toContain('by caller')
     const legend = screen.getByRole('list', { name: 'Callers' })
@@ -47,9 +51,10 @@ describe('the screen', () => {
     expect(legend.textContent).toContain('Dashed: free')
   })
 
-  test('repeats first: the module polling the host, in a sentence, with a way to its calls', () => {
+  journey('I inspect recurring calls', 'repeated polling is named', function* () {
     let shown = ''
     draw({}, ((repeat: { said: string }) => (shown = repeat.said)) as never)
+    yield
     expect(screen.getByText('Kanban asks Kehikot /host/call (tracker.get) every 2 s — 20 times, getting the same answer each time')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /^Show these calls/ }))
     expect(shown).toContain('Kanban asks')
@@ -63,8 +68,9 @@ describe('the screen', () => {
     expect(screen.getByRole('meter').getAttribute('aria-valuenow')).toBe('4')
   })
 
-  test('connections nobody reported, by caller', () => {
+  journey('I inspect unreported connections', 'I can identify the callers', function* () {
     draw()
+    yield
     expect(screen.getByRole('heading', { name: /Open connections/ })).toBeTruthy()
     expect(screen.getByText('Google Chrome')).toBeTruthy()
   })
@@ -82,10 +88,11 @@ describe('the screen', () => {
     expect(screen.getByText('Monitor')).toBeTruthy()
   })
 
-  test('an opened row says who asked as Kehikot named them, the process, and how Kehikot told', () => {
+  journey('I expand a call', 'the row identifies the requester', function* () {
     const curl = call({ at: NOW - 500, by: '', via: 'process', path: '/host/health', caller: { kind: 'program', name: 'curl, from your terminal (zsh)', how: 'process', process: 'curl', parent: 'zsh', pid: 902 } })
     const session = call({ at: NOW - 400, by: 'kehikot.claude', via: 'process', path: '/mcp', caller: { kind: 'session', name: 'Claude session on Wide · methods', how: 'token', place: 'Wide · methods' } })
     const one = render(<Details call={curl} />)
+    yield
     expect(one.container.textContent).toContain('curl, from your terminal (zsh)')
     expect(one.container.textContent).toContain('curl (pid 902), under zsh')
     expect(one.container.textContent).toContain('by the process holding the connection, and its parents')
@@ -107,9 +114,10 @@ describe('the limits Kehikot spends for you', () => {
   const account = { login: 'Jalez', core, graphql, paused: false, why: '', until: null, at: NOW }
   const limitsList = () => screen.getByRole('list', { name: 'Limits Kehikot spends for you' })
 
-  test('the account’s real limits and Kehikot’s share, in words and as meters', () => {
+  journey('I inspect GitHub limits', 'the account and application budgets appear', function* () {
     draw({ traffic: { limits: { github: { account, anonymous } } } })
     const text = limitsList().textContent ?? ''
+    yield
     expect(text).toMatch(/GitHub as Jalez: 4,812 of 5,000 left this hour · resets \d{1,2}[:.]\d{2}/)
     expect(text).toContain("Kehikot's share: 312 of 1,000 used")
     expect(text).toMatch(/GitHub as Jalez, GraphQL: 4,960 of 5,000 points left this hour/)
@@ -138,3 +146,5 @@ describe('the limits Kehikot spends for you', () => {
     expect(screen.queryAllByRole('meter')).toHaveLength(0)
   })
 })
+
+runJourneys()

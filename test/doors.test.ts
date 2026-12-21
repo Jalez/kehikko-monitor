@@ -1,3 +1,4 @@
+import { journeys } from '../behaviour/steps.ts'
 import { describe, expect, test } from 'bun:test'
 
 import { skillPath, skillTextIssue } from 'kehikot-module-protocol'
@@ -6,6 +7,8 @@ import { ASK, CLOCK, HEALTH, MANIFEST, answer, callerNamed, servingAt, tools, tr
 import { snapshotOf } from './health-fixtures.ts'
 import { ID } from '../manifest.ts'
 import { call, polling } from './fixtures.ts'
+
+const { journey, runJourneys } = journeys('doors.test.ts.feature')
 
 const NOW = 2_000_000_000
 CLOCK.now = () => NOW
@@ -59,11 +62,12 @@ describe('the doors', () => {
     expect((await answer('POST', '/api/health', none, {}, null))?.status).toBe(405)
   })
 
-  test('health says what is heavy, the worst first and a crash in words; nothing of calls, restarts or the disk', async () => {
+  journey('an agent requests health', 'the heaviest work appears first', async function* () {
     refusal = null
     asked.length = 0
     HEALTH.snapshot = async () => snapshotOf(NOW)
     const said = (await rpc('tools/call', { name: 'health', arguments: {} })).result.content![0]!.text
+    yield
     expect(said).toContain('Worth a look, the worst first:')
     expect(said.indexOf('Diff: crashed in the last hour')).toBeLessThan(said.indexOf('Kanban'))
     expect(said).toContain('Kanban: 120% CPU')
@@ -87,10 +91,11 @@ describe('the doors', () => {
     expect(disk).toContain('Search for worktrees')
   })
 
-  test('traffic reads the host’s record as Monitor, about no project, and says what repeats', async () => {
+  journey('an agent requests traffic', 'the report uses the host record', async function* () {
     refusal = null
     asked.length = 0
     const said = await rpc('tools/call', { name: 'traffic', arguments: {} })
+    yield
     expect(said.result.isError).toBeUndefined()
     const text = said.result.content![0]!.text
     expect(text).toContain('Kanban asks Kehikot /host/call (tracker.get) every 2 s — 20 times, getting the same answer each time')
@@ -165,3 +170,5 @@ describe('what traffic says', () => {
     expect(summary.toLowerCase()).not.toContain('unknown')
   })
 })
+
+runJourneys()

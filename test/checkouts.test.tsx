@@ -1,3 +1,4 @@
+import { journeys } from '../behaviour/steps.ts'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { cleanup, render, screen } from '@testing-library/react'
 import type { CheckoutSize } from 'kehikot-module-protocol'
@@ -9,6 +10,8 @@ import { CHECKOUTS_SAID, conversationCosts, groupsOf, NOT_KEHIKOTS, parseCwds, t
 import { parseNamedPs } from '../src/health/sessions.ts'
 import { headerItems, type HeaderState } from '../src/header.ts'
 import type { Host } from '../src/wire/use-kehikot.ts'
+
+const { journey, runJourneys } = journeys('checkouts.test.tsx.feature')
 
 /*
  * Checkouts (read-only): sizes per space from the module that keeps worktrees, and each running agent
@@ -26,8 +29,9 @@ const sizes: CheckoutSize[] = [
 ]
 
 describe('the model', () => {
-  test('by space, the largest first, those Kehikot did not make last in one group', () => {
+  journey('I inspect checkout usage', 'the largest spaces come first', function* () {
     const groups = groupsOf(sizes)
+    yield
     expect(groups.map((one) => one.name)).toEqual(['Auth', 'Auth › Login', NOT_KEHIKOTS])
     expect(groups[2]!.bytes).toBe(3 * GB)
     expect(groups[2]!.unmeasured).toBe(1)
@@ -138,3 +142,5 @@ describe('the view', () => {
     expect(screen.queryByRole('button', { name: /remove/i })).toBeNull()
   })
 })
+
+runJourneys()

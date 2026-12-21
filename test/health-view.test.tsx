@@ -1,3 +1,4 @@
+import { journeys } from '../behaviour/steps.ts'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { cleanup, render, screen } from '@testing-library/react'
 
@@ -10,6 +11,8 @@ import { readHealth } from '../src/wire/use-health.ts'
 import { call } from './fixtures.ts'
 import { module, snapshotOf } from './health-fixtures.ts'
 
+const { journey, runJourneys } = journeys('health-view.test.tsx.feature')
+
 afterEach(cleanup)
 
 const NOW = 2_000_000_000
@@ -19,11 +22,12 @@ const state: HeaderState = { view: 'health', range: 5, style: 'lines', paused: f
 const traffic = { calls: [call({ at: NOW - 1000, by: 'kehikot.kanban', ms: 30 })], budgets: [], limits: null, processes: null, problem: null, gap: false, at: NOW }
 
 describe('the Health view', () => {
-  test('two tiles — Memory and Network — each with its number in words and its chart as an image of a sentence; no CPU chart, no Calls or Restarts', () => {
+  journey('I shrink Health', 'memory and network remain visible', function* () {
     const snapshot = snapshotOf(NOW)
     render(<HealthView snapshot={snapshot} judged={judged(snapshot, NOW)} problem={null} now={NOW} />)
     for (const name of ['Memory', 'Network']) expect(screen.getByRole('region', { name })).toBeTruthy()
     for (const name of ['CPU', 'Calls', 'Restarts', 'Disk']) expect(screen.queryByRole('region', { name })).toBeNull()
+    yield
     expect(screen.getByTestId('tiles').children).toHaveLength(2)
     expect(screen.queryByTestId('tile-cpu')).toBeNull()
     expect(screen.getByTestId('tile-memory-value').textContent).toBe('960 MB')
@@ -33,9 +37,10 @@ describe('the Health view', () => {
     expect(screen.getByTestId('health').textContent).not.toMatch(/restart|p95|Starts/i)
   })
 
-  test('everything: one crash line, the modules table and Monitor’s own cost; no disk', () => {
+  journey('I expand Health', 'the crash line and modules table appear', function* () {
     const snapshot = snapshotOf(NOW)
     render(<HealthView snapshot={snapshot} judged={judged(snapshot, NOW)} problem={null} now={NOW} />)
+    yield
     expect(screen.getByTestId('health').getAttribute('data-detail')).toBe('full')
     expect(screen.getByTestId('flagged').textContent).toBe('Diff crashed in the last hour.')
     expect(screen.queryByText('Worth a look')).toBeNull()
@@ -92,3 +97,5 @@ describe('the Health view', () => {
     await expect(readHealth(async () => ({ ok: true, status: 200, json: async () => ({ nope: 1 }) }), '/api/health')).rejects.toThrow('cannot read')
   })
 })
+
+runJourneys()
