@@ -1,9 +1,12 @@
+import { journeys } from '../behaviour/steps.ts'
 import { describe, expect, test } from 'bun:test'
 
 import { TRAFFIC_REDACTED } from 'kehikot-module-protocol'
 
 import { BUCKETS_MS, BUCKET_MS, COLOURED, HELD, OTHER, UNNAMED, buckets, callLine, callerLabel, callerName, callerOf, colourOrder, filtered, freeKey, held, repeats, sessionsOf, spoken, summary, whoSaid } from '../src/traffic/model.ts'
 import { call, polling } from './fixtures.ts'
+
+const { journey, runJourneys } = journeys('model.test.ts.feature')
 
 const NOW = 1_000_000_000
 
@@ -129,8 +132,9 @@ describe('the summary', () => {
 })
 
 describe('the filter', () => {
-  test('by caller, and by words in the destination, kind or reason', () => {
+  journey('I filter traffic by caller and words', 'only matching calls remain', function* () {
     const calls = [call({ reason: 'tracker.get' }), call({ by: 'kehikko', side: 'out', host: 'api.github.com', path: '/repos/a/b', reason: 'GitHub releases: a/b' })]
+    yield
     expect(filtered(calls, { by: 'kehikko', text: '' })).toHaveLength(1)
     expect(filtered(calls, { by: null, text: 'github releases' })).toHaveLength(1)
     expect(filtered(calls, { by: null, text: 'tracker' })).toHaveLength(1)
@@ -147,3 +151,5 @@ describe('repeats in bursts', () => {
     expect(repeats(quick, NOW)[0]!.said).toContain('several times a second')
   })
 })
+
+runJourneys()

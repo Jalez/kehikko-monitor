@@ -1,8 +1,11 @@
+import { journeys } from '../behaviour/steps.ts'
 import { describe, expect, test } from 'bun:test'
 
 import { headerItemsSchema } from 'kehikot-module-protocol'
 
 import { CALLERS_LISTED, EVERY, LABEL_FIT, callerOption, headerItems, keptStyle, pressed } from '../src/header.ts'
+
+const { journey, runJourneys } = journeys('header.test.ts.feature')
 
 const state = { range: 5 as const, style: 'lines' as const, paused: false, caller: null, callers: ['kehikko', 'kehikot.kanban', ''] }
 
@@ -43,8 +46,10 @@ describe('the header', () => {
     expect('options' in caller && caller.options.length).toBe(CALLERS_LISTED + 1)
   })
 
-  test('a press asks for what it says, and anything else is a sentence', () => {
-    expect(pressed('range', 'm15', state.callers)).toEqual({ range: 15 })
+  journey('I change traffic controls', 'the header requests the selected settings', function* () {
+    const observed = pressed('range', 'm15', state.callers)
+    yield
+    expect(observed).toEqual({ range: 15 })
     expect(pressed('range', 'm7', state.callers)).toBeTypeOf('string')
     expect(pressed('pause', true, state.callers)).toEqual({ paused: true })
     expect(pressed('style', 'bars', state.callers)).toEqual({ style: 'bars' })
@@ -57,8 +62,9 @@ describe('the header', () => {
     expect(pressed('nothing', undefined, state.callers)).toBeTypeOf('string')
   })
 
-  test('Chart: lines, bars or area, lines by default, and what is kept is read back or ignored', () => {
+  journey('I change chart type', 'the selected chart style applies', function* () {
     const chart = headerItems(state).find((item) => item.id === 'style')!
+    yield
     expect(chart).toMatchObject({ kind: 'switch', label: 'Chart', agents: true, value: 'lines' })
     expect('options' in chart && chart.options.map((one) => one.label)).toEqual(['Lines', 'Bars', 'Area'])
     expect(headerItems({ ...state, style: 'area' }).find((item) => item.id === 'style')).toMatchObject({ value: 'area' })
@@ -68,3 +74,5 @@ describe('the header', () => {
     expect(keptStyle('bars')).toBe('lines')
   })
 })
+
+runJourneys()

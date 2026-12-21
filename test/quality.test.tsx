@@ -1,3 +1,4 @@
+import { journeys } from '../behaviour/steps.ts'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 
@@ -41,6 +42,8 @@ import { HealthView } from '../src/view/health.tsx'
 import { SPARK_HEIGHT } from '../src/view/tiles.ts'
 import { pressSpeed } from '../src/wire/use-network.ts'
 import { snapshotOf } from './health-fixtures.ts'
+
+const { journey, runJourneys } = journeys('quality.test.tsx.feature')
 
 afterEach(cleanup)
 
@@ -329,12 +332,13 @@ describe('the speed test', () => {
     })
   }
 
-  test('against a fake server: downloads then uploads as planned, and says the result with when', async () => {
+  journey('I run a speed test', 'the test measures download and upload', async function* () {
     const { server, seen, base } = fakeServer((size) => new Response(new Uint8Array(size)))
     try {
       const test = speedTest(base)
       await test.start()
       const state = test.state()
+      yield
       expect(seen).toEqual(['GET /__down?bytes=1000', 'GET /__down?bytes=4000', 'GET /__down?bytes=6000', 'POST /__up', 'POST /__up'])
       expect(state).toMatchObject({ state: 'done', phase: null, why: '' })
       expect(state.last).toMatchObject({ at: NOW, downBytes: 11000, upBytes: 4000 })
@@ -345,7 +349,7 @@ describe('the speed test', () => {
     }
   })
 
-  test('cancel stops it where it is and keeps the last result', async () => {
+  journey('I cancel a speed test', 'the last result survives', async function* () {
     let release: () => void = () => {}
     const { server, base } = fakeServer(
       () =>
@@ -361,6 +365,7 @@ describe('the speed test', () => {
     try {
       const test = speedTest(base, 10_000)
       const running = test.start()
+      yield
       expect(test.state()).toMatchObject({ state: 'testing', phase: 'download' })
       await new Promise((done) => setTimeout(done, 30))
       test.cancel()
@@ -443,9 +448,10 @@ describe('the Network tile’s connection', () => {
     expect(joined.map((one) => one.ms)).toEqual([undefined, 20, null, undefined])
   })
 
-  test('large: the verdict as a word with the round trip and loss in the head, each host, the speed test with what it spends', () => {
+  journey('I inspect the connection', 'I see the verdict and latency and loss', function* () {
     const pressed: string[] = []
     render(<HealthView snapshot={snapshot} judged={judged(snapshot, NOW)} problem={null} now={NOW} net={netWith(qualityAt('good', done))} box={{ width: 700, height: 800 }} onSpeed={(action) => pressed.push(action)} />)
+    yield
     expect(screen.getByTestId('tile-network-value').textContent).toBe('Good · 24 ms · 0% loss')
     expect(screen.getByTestId('tile-network-verdict').getAttribute('data-level')).toBe('good')
     expect(screen.getByTestId('tile-network-rates').textContent).toContain('↓ 2.4 MB/s · ↑ 120 kB/s')
@@ -518,8 +524,9 @@ describe('the footer and the Inbox', () => {
     expect(footerItems({ ...base, network: netWith(qualityAt('offline')) }).find((one) => one.id === 'connection')).toMatchObject({ text: 'Offline', level: 'critical' })
   })
 
-  test('an Inbox item only after a minute of Poor or Offline, and none once it recovers', () => {
+  journey('a connection problem persists', 'the Inbox warns after a minute', function* () {
     const poor = qualityAt('poor')
+    yield
     expect(connectionItems({ ...poor, badSince: NOW - BAD_FOR_MS + 1 }, NOW)).toEqual([])
     expect(connectionItems({ ...poor, badSince: NOW - BAD_FOR_MS }, NOW)).toEqual([
       expect.objectContaining({ id: 'connection', state: 'working', priority: 'normal', label: 'The internet connection is poor', group: 'Connection' }),
@@ -576,3 +583,5 @@ describe('the tool and the doors', () => {
     expect(await pressSpeed('start', async () => ({ ok: false, body: null, error: 'Stale page.' }))).toBe('Stale page.')
   })
 })
+
+runJourneys()

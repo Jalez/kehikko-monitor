@@ -1,3 +1,4 @@
+import { journeys } from '../behaviour/steps.ts'
 import { describe, expect, test } from 'bun:test'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,6 +9,8 @@ import { HEAVY_MS, Sampler, type Deps } from '../health/sampler.ts'
 import { shortCommand } from '../src/health/heavy.ts'
 import { TELL_AGAIN_MS } from '../src/health/tell.ts'
 import { headerItems, pressed } from '../src/header.ts'
+
+const { journey, runJourneys } = journeys('tell.test.ts.feature')
 
 /**
  * Telling the agent session that started heavy work on its own how to hand it to the work queue here —
@@ -92,10 +95,11 @@ const world = (more: Partial<World> = {}): World => ({
 })
 
 describe('telling the session', () => {
-  test('heavy work it started → one notice, to that session, in the provider’s words, with its command shortened', async () => {
+  journey('an agent runs heavy work outside the queue', 'the agent receives one notice', async function* () {
     const s = sampler(world())
     try {
       const first = await s.one.snapshot()
+      yield
       expect(first.provider).toBe('Turns')
       expect(s.notices).toEqual([
         {
@@ -159,11 +163,12 @@ describe('telling the session', () => {
     }
   })
 
-  test('"Tell agents" off → nothing is told; on again → it is', async () => {
+  journey('I disable Tell agents', 'notices stop', async function* () {
     const s = sampler(world())
     try {
       await s.one.snapshot(false)
       await s.after(HEAVY_MS, false)
+      yield
       expect(s.notices).toEqual([])
       await s.after(HEAVY_MS, true)
       expect(s.notices).toHaveLength(1)
@@ -325,3 +330,5 @@ describe('Monitor names no provider', () => {
     expect(WORK_QUEUE).toBe('work.queue')
   })
 })
+
+runJourneys()
